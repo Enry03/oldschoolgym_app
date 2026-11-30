@@ -22,7 +22,7 @@ async function shrink(file: File): Promise<Blob> {
 
 // Iscrizioni fatte dall'app che aspettano l'ok dell'admin.
 // L'approvazione passa da review_signup, che nel database controlla: admin, età, regolamento,
-// consenso sanitario, foto e (per i minorenni) modulo del genitore.
+// consenso sanitario, foto (solo se resa obbligatoria in Admin) e (per i minorenni) modulo del genitore.
 export default function PendingSignups() {
   const { settings } = useAuth()
   const { data, reload } = useAsync(async () => {
@@ -44,7 +44,7 @@ export default function PendingSignups() {
   const fileInput = useRef<HTMLInputElement>(null)
 
   const adultAge = settings?.adult_age ?? 18
-  const needPhoto = settings?.require_photo_for_approval ?? true
+  const needPhoto = settings?.require_photo_for_approval ?? false
 
   async function review(p: Profile, approve: boolean, why?: string, guardian = false) {
     setBusy(p.id)
@@ -89,7 +89,7 @@ export default function PendingSignups() {
         </span>
       </SectionTitle>
       <p className="mb-3 text-xs text-muted">
-        Approva solo chi è passato in reception con un documento. {needPhoto ? 'Prima scatta la foto: serve per riconoscerlo all’ingresso. ' : ''}Finché non approvi, l'account non può fare nulla.
+        Approva solo chi è passato in reception con un documento. {needPhoto ? 'Prima scatta la foto: serve per riconoscerlo all’ingresso. ' : 'La foto è facoltativa: se vuoi, tocca l’avatar per scattarla. '}Finché non approvi, l'account non può fare nulla.
       </p>
       <input
         ref={fileInput}

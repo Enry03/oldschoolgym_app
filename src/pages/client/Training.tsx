@@ -8,6 +8,7 @@ import { Badge, Button, Card, Empty, Field, Input, Loading, PageHeader, SectionT
 import { BADGES } from '../../lib/badges'
 import { useAuth } from '../../context/AuthContext'
 import { fmtDate, isoDate } from '../../lib/format'
+import { fmtRest, periodLabel, planDays } from '../../lib/plans'
 import { useAsync } from '../../lib/hooks'
 import { errMsg, signedUrl, supabase } from '../../lib/supabase'
 import type { Goal, Measurement, PersonalRecord, ProgressPhoto, UserBadge, WorkoutItem, WorkoutLog, WorkoutPlan } from '../../lib/types'
@@ -38,6 +39,8 @@ export default function Training() {
 }
 
 /* ================= SCHEDA ================= */
+const dayId = (i: number) => `giorno-${i + 1}`
+
 function PlanTab() {
   const { profile } = useAuth()
   const { data: plans, loading } = useAsync(async () => {
@@ -50,16 +53,7 @@ function PlanTab() {
   }, [profile?.id])
   const [planIdx, setPlanIdx] = useState(0)
   const plan = plans?.[planIdx]
-  const days = useMemo(() => {
-    const items = [...(plan?.workout_plan_items ?? [])].sort((a, b) => a.sort - b.sort)
-    const map = new Map<string, WorkoutItem[]>()
-    items.forEach((it) => map.set(it.day_label, [...(map.get(it.day_label) ?? []), it]))
-    return [...map.entries()]
-  }, [plan])
-  const [day, setDay] = useState<string>('')
-  useEffect(() => {
-    if (days.length && !days.find(([d]) => d === day)) setDay(days[0][0])
-  }, [days, day])
+  const days = useMemo(() => planDays(plan), [plan])
   const [logItem, setLogItem] = useState<WorkoutItem | null>(null)
 
   if (loading) return <Loading rows={4} />
@@ -67,7 +61,6 @@ function PlanTab() {
     return <Empty icon={<ClipboardList className="size-7" />} title="Nessuna scheda" text="Il tuo trainer non ti ha ancora assegnato una scheda. Chiedila in sala o scrivigli dall'app" />
 
   const today = isoDate()
-  const items = days.find(([d]) => d === day)?.[1] ?? []
   const doneToday = new Set((logs ?? []).filter((l) => l.performed_on === today).map((l) => l.plan_item_id))
 
   return (
@@ -89,6 +82,7 @@ function PlanTab() {
           <div className="mt-3 flex items-center justify-between gap-3 text-xs text-muted">
             <span>
               Dal {fmtDate(plan?.starts_on)} {plan?.ends_on ? `al ${fmtDate(plan.ends_on)}` : ''}
+              {periodLabel(plan?.period) ? ` · ${periodLabel(plan?.period)}` : ''}
             </span>
             {plan && (
               <Link to={`/stampa/scheda/${plan.id}`} className="inline-flex items-center gap-1.5 rounded-lg bg-white/5 px-2.5 py-1.5 font-semibold text-cream hover:text-gold">
@@ -99,42 +93,57 @@ function PlanTab() {
         </div>
       </m.div>
 
-      <div className="no-scrollbar -mx-4 mt-4 flex gap-2 overflow-x-auto px-4">
-        {days.map(([d]) => (
-          <button key={d} onClick={() => setDay(d)} className={`shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${d === day ? 'bg-gold text-ink' : 'bg-surface text-cream/80'}`}>
-            {d}
-          </button>
-        ))}
-      </div>
+      {days.length > 1 && (
+        <nav aria-label="Vai al giorno" className="no-scrollbar -mx-4 mt-4 flex gap-2 overflow-x-auto px-4">
+          {days.map(([d], di) => (
+            <button key={d} type="button" onClick={() => document.getElementById(dayId(di))?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })} className="shrink-0 rounded-lg bg-surface px-3 py-1.5 text-sm font-medium text-cream/80 hover:text-gold">
+              {d}
+            </button>
+          ))}
+        </nav>
+      )}
 
-      <div className="mt-4 space-y-3">
-        {items.map((it, i) => {
-          const last = (logs ?? []).filter((l) => l.plan_item_id === it.id)
-          const lastW = last.find((l) => l.weight_kg != null)?.weight_kg
-          const done = doneToday.has(it.id)
-          return (
-            <m.button key={it.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0, transition: { delay: Math.min(i, 6) * 0.03, duration: 0.2 } }} whileTap={{ scale: 0.98 }} onClick={() => setLogItem(it)} className={`card flex w-full items-center gap-4 p-4 text-left ${done ? 'border-success/50' : ''}`}>
-              <div className="relative shrink-0">
-                <ExerciseThumb media={it.exercises} className="size-14" />
-                <span className={`absolute -left-1.5 -top-1.5 grid size-6 place-items-center rounded-md text-xs font-semibold tabular-nums ${done ? 'bg-success text-ink' : 'bg-night text-cream'}`}>{done ? <Check className="size-3.5" /> : i + 1}</span>
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="font-semibold">{it.exercise_name}</div>
-                <div className="mt-0.5 text-sm text-muted">
-                  {it.sets} × {it.reps} {it.rest_sec ? `· rec ${it.rest_sec}"` : ''}
-                </div>
-                {(it.load_note || it.notes) && <div className="mt-1 text-xs text-gold/90">{[it.load_note, it.notes].filter(Boolean).join(' · ')}</div>}
-              </div>
-              {lastW != null && (
-                <div className="text-right">
-                  <div className="font-display text-xl leading-none">{lastW}</div>
-                  <div className="text-[11px] text-muted">kg ultimo</div>
-                </div>
-              )}
-            </m.button>
-          )
-        })}
-      </div>
+      {days.map(([d, items], di) => (
+        <section key={d} id={dayId(di)} className="mt-6 scroll-mt-20">
+          <h3 className="mb-2 flex items-baseline justify-between border-b border-line/60 pb-1.5 font-display text-xl uppercase tracking-wide text-gold">
+            {d} <span className="font-sans text-xs normal-case tracking-normal text-muted">{items.length} esercizi</span>
+          </h3>
+          {items.length === 0 && <p className="text-sm text-muted">Giorno libero o da completare con il trainer.</p>}
+          <div className="space-y-3">
+            {items.map((it, i) => {
+              const last = (logs ?? []).filter((l) => l.plan_item_id === it.id)
+              const lastW = last.find((l) => l.weight_kg != null)?.weight_kg
+              const done = doneToday.has(it.id)
+              const photo = it.show_photo !== false && !!it.exercises?.images?.length
+              return (
+                <m.button key={it.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0, transition: { delay: Math.min(i, 6) * 0.03, duration: 0.2 } }} whileTap={{ scale: 0.98 }} onClick={() => setLogItem(it)} className={`card flex w-full items-center gap-4 p-4 text-left ${done ? 'border-success/50' : ''}`}>
+                  {photo ? (
+                    <div className="relative shrink-0">
+                      <ExerciseThumb media={it.exercises} className="size-14" />
+                      <span className={`absolute -left-1.5 -top-1.5 grid size-6 place-items-center rounded-md text-xs font-semibold tabular-nums ${done ? 'bg-success text-ink' : 'bg-night text-cream'}`}>{done ? <Check className="size-3.5" /> : i + 1}</span>
+                    </div>
+                  ) : (
+                    <span className={`grid size-10 shrink-0 place-items-center rounded-lg font-display text-lg tabular-nums ${done ? 'bg-success text-ink' : 'bg-night text-cream'}`}>{done ? <Check className="size-4" /> : i + 1}</span>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="font-semibold">{it.exercise_name}</div>
+                    <div className="mt-0.5 text-sm text-muted">
+                      {it.sets} × {it.reps} {it.rest_sec ? `· rec ${fmtRest(it.rest_sec)}` : ''}
+                    </div>
+                    {(it.load_note || it.notes) && <div className="mt-1 text-xs text-gold/90">{[it.load_note, it.notes].filter(Boolean).join(' · ')}</div>}
+                  </div>
+                  {lastW != null && (
+                    <div className="text-right">
+                      <div className="font-display text-xl leading-none">{lastW}</div>
+                      <div className="text-[11px] text-muted">kg ultimo</div>
+                    </div>
+                  )}
+                </m.button>
+              )
+            })}
+          </div>
+        </section>
+      ))}
 
       <LogSheet item={logItem} onClose={() => setLogItem(null)} logs={logs ?? []} onSaved={reloadLogs} />
     </div>

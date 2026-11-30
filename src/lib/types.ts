@@ -159,6 +159,8 @@ export interface Exercise {
 
 export type ExerciseMedia = Pick<Exercise, 'images' | 'video_url' | 'description' | 'equipment'>
 
+export type PlanPeriod = 'settimanale' | 'bisettimanale' | 'mensile' | 'bimestrale' | 'trimestrale'
+
 export interface WorkoutPlan {
   id: string
   user_id: string | null
@@ -171,6 +173,9 @@ export interface WorkoutPlan {
   ends_on: string | null
   created_by: string | null
   created_at: string
+  /** giorni della scheda in ordine (anche senza esercizi) */
+  days: string[]
+  period: PlanPeriod | null
   workout_plan_items?: WorkoutItem[]
 }
 
@@ -186,6 +191,8 @@ export interface WorkoutItem {
   load_note: string | null
   notes: string | null
   sort: number
+  /** se false la foto dell'esercizio non compare nella scheda */
+  show_photo: boolean
   exercises?: ExerciseMedia | null
 }
 
