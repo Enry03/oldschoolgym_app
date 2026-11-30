@@ -7,6 +7,7 @@ import { Avatar, Badge, Button, Card, Empty, Field, Input, Loading, PageHeader, 
 import { useAuth } from '../../context/AuthContext'
 import { bookingLabel, euro, fmtDate, fmtRelative, fullName, isoDate, methodLabel, roleLabel } from '../../lib/format'
 import { useAsync } from '../../lib/hooks'
+import { periodEnd } from '../../lib/plans'
 import { errMsg, signedUrl, supabase } from '../../lib/supabase'
 import type { Certificate, Membership, Payment, PaymentMethod, Plan, Profile, StaffMember, WorkoutLog, WorkoutPlan } from '../../lib/types'
 import { BadgesGrid, MeasureSheet, ProgressTab } from '../client/Training'
@@ -592,7 +593,12 @@ function PlansTab({ c }: { c: Profile }) {
   })
 
   async function assign(t: WorkoutPlan) {
-    const { data: p, error } = await supabase.from('workout_plans').insert({ user_id: c.id, title: t.title, goal: t.goal, notes: t.notes, created_by: profile!.id }).select().single()
+    const start = isoDate()
+    const { data: p, error } = await supabase
+      .from('workout_plans')
+      .insert({ user_id: c.id, title: t.title, goal: t.goal, notes: t.notes, days: t.days ?? [], period: t.period, starts_on: start, ends_on: periodEnd(t.period, start), created_by: profile!.id })
+      .select()
+      .single()
     if (error) return toast.error(errMsg(error))
     const items = (t.workout_plan_items ?? []).map(({ id: _id, plan_id: _p, ...rest }) => ({ ...rest, plan_id: p.id }))
     if (items.length) await supabase.from('workout_plan_items').insert(items)
