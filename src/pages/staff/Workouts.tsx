@@ -1,16 +1,16 @@
-import { Reorder, useDragControls } from 'motion/react'
-import { ArrowDown, ArrowUp, Check, Copy, FileDown, GripVertical, ImageIcon, ImageOff, ImagePlus, Plus, Search, Trash2, UserPlus, Video, X } from 'lucide-react'
+import { Check, FileDown, ImagePlus, Plus, Search, Trash2, UserPlus, Video, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
-import { ExerciseThumb, exerciseImg, removeExercisePhotos, safeLink, uploadExercisePhoto } from '../../components/ExerciseMedia'
+import { exerciseImg, removeExercisePhotos, safeLink, uploadExercisePhoto } from '../../components/ExerciseMedia'
 import { Avatar, Badge, Button, Card, Chips, Empty, Field, Input, Loading, PageHeader, PhotoPlaceholder, SectionTitle, Segmented, Select, Sheet, Textarea, Toggle } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
 import { fullName, isoDate } from '../../lib/format'
 import { useAsync } from '../../lib/hooks'
 import { errMsg, supabase } from '../../lib/supabase'
-import { PLAN_PERIODS, fmtRest, parseRest, periodEnd, periodLabel, planDays } from '../../lib/plans'
-import type { Exercise, PlanPeriod, WorkoutItem, WorkoutPlan } from '../../lib/types'
+import { PLAN_PERIODS, type SheetRow, periodEnd, periodLabel, planDays, sheetOf, sheetRows } from '../../lib/plans'
+import type { Exercise, PlanPeriod, PlanSheet, SheetGrid, WorkoutItem, WorkoutPlan } from '../../lib/types'
+import { SheetGrids } from './PlanSheetEditor'
 
 const GROUPS = ['Petto', 'Dorso', 'Spalle', 'Braccia', 'Gambe', 'Glutei', 'Addome', 'Cardio', 'Full body']
 const CATEGORIES = ['Funzionale', 'Ipertrofia', 'Forza', 'Dimagrimento', 'Tonificazione', 'Resistenza', 'Riatletizzazione', 'Boxe']
@@ -173,7 +173,7 @@ const daysCount = (p: WorkoutPlan) => planDays(p).length
 
 /* ================= Assegnazione: ogni cliente riceve una sua copia ================= */
 type ItemRow = Omit<WorkoutItem, 'id' | 'plan_id' | 'exercises'>
-type PlanBase = { title: string; goal: string | null; notes: string | null; days: string[]; period: PlanPeriod | null }
+type PlanBase = { title: string; goal: string | null; notes: string | null; days: string[]; period: PlanPeriod | null; sheet: PlanSheet }
 
 /** Crea una copia della scheda per ogni cliente (che riceve la notifica). Restituisce quante non sono riuscite. */
 export async function assignPlan(base: PlanBase, items: ItemRow[], clientIds: string[], createdBy: string) {
@@ -231,18 +231,7 @@ function ClientPicker({ open, onClose, selected, onChange }: { open: boolean; on
   )
 }
 
-/* ================= Editor scheda ================= */
-type Draft = Omit<WorkoutItem, 'id' | 'plan_id'> & { key: string; id?: string }
-
-const MAX_DAYS = 31
-/** Primo nome libero tra Giorno A, Giorno B... (poi Giorno 27, 28...). */
-function nextDayName(days: string[]) {
-  for (let i = 0; ; i++) {
-    const n = `Giorno ${i < 26 ? String.fromCharCode(65 + i) : i + 1}`
-    if (!days.includes(n)) return n
-  }
-}
-
+/* ================= Editor scheda: un foglio bianco con le griglie ================= */
 export function PlanEditor({ plan, userId, template, onDone }: { plan: WorkoutPlan | null; userId?: string; template?: boolean; onDone: () => void }) {
   const { profile } = useAuth()
   const [title, setTitle] = useState(plan?.title ?? (template ? '' : 'Scheda personalizzata'))
@@ -254,97 +243,60 @@ export function PlanEditor({ plan, userId, template, onDone }: { plan: WorkoutPl
   const [asModel, setAsModel] = useState(true)
   const [targets, setTargets] = useState<string[]>([])
   const [pickClients, setPickClients] = useState(false)
-  const [items, setItems] = useState<Draft[]>(() =>
-    [...(plan?.workout_plan_items ?? [])].sort((a, b) => a.sort - b.sort).map((i) => ({ ...i, show_photo: i.show_photo ?? true, key: i.id })),
-  )
-  const [days, setDays] = useState<string[]>(() => {
-    const d = planDays(plan).map(([n]) => n)
-    return d.length ? d : ['Giorno A']
-  })
-  const [photos, setPhotos] = useState(() => !items.length || items.some((i) => i.show_photo))
-  const [pick, setPick] = useState<{ day: string; replace?: string } | null>(null)
+  const [initial] = useState(() => (plan ? sheetOf(plan) : { grids: [], photos: true }))
+  const [grids, setGrids] = useState<SheetGrid[]>(initial.grids)
+  const [photos, setPhotos] = useState(initial.photos ?? true)
   const [busy, setBusy] = useState(false)
   const { data: exercises } = useAsync(async () => {
-    const { data } = await supabase.from('exercises').select('*').order('name')
-    return (data as Exercise[]) ?? []
+    const { data } = await supabase.from('exercises').select('id, name').order('name')
+    return (data as Pick<Exercise, 'id' | 'name'>[]) ?? []
   })
-  const exById = useMemo(() => new Map((exercises ?? []).map((e) => [e.id, e])), [exercises])
+  const exerciseNames = useMemo(() => (exercises ?? []).map((e) => e.name), [exercises])
   const { data: catsUsed } = useAsync(async () => {
     const { data } = await supabase.from('workout_plans').select('goal').eq('is_template', true)
     return [...new Set([...CATEGORIES, ...((data ?? []) as { goal: string | null }[]).map((r) => r.goal).filter((g): g is string => !!g)])]
   })
   const isNewModel = template && !plan
-  // esercizi nell'ordine dei giorni: è l'ordine che si salva e che vede il cliente
-  const ordered = days.flatMap((d) => items.filter((i) => i.day_label === d))
+  const sheet: PlanSheet = { grids, photos }
 
   function choosePeriod(p: PlanPeriod | '') {
     setPeriod(p)
     if (!template && p) setEnds(periodEnd(p, plan?.starts_on ?? isoDate()) ?? '')
   }
 
-  /* ---- giorni ---- */
-  function addDay() {
-    if (days.length >= MAX_DAYS) return toast.error(`Al massimo ${MAX_DAYS} giorni per scheda`)
-    setDays([...days, nextDayName(days)])
-  }
-  function renameDay(old: string, name: string) {
-    setDays(days.map((d) => (d === old ? name : d)))
-    setItems(items.map((it) => (it.day_label === old ? { ...it, day_label: name } : it)))
-  }
-  function removeDay(d: string) {
-    const n = items.filter((i) => i.day_label === d).length
-    if (n && !confirm(`Eliminare ${d} e i suoi ${n} esercizi?`)) return
-    setDays(days.filter((x) => x !== d))
-    setItems(items.filter((i) => i.day_label !== d))
-  }
-  function duplicateDay(d: string) {
-    if (days.length >= MAX_DAYS) return toast.error(`Al massimo ${MAX_DAYS} giorni per scheda`)
-    const name = nextDayName(days)
-    const i = days.indexOf(d)
-    setDays([...days.slice(0, i + 1), name, ...days.slice(i + 1)])
-    setItems([...items, ...items.filter((x) => x.day_label === d).map(({ id: _id, ...x }) => ({ ...x, key: crypto.randomUUID(), day_label: name }))])
-  }
-  function moveDay(d: string, dir: -1 | 1) {
-    const i = days.indexOf(d)
-    const j = i + dir
-    if (j < 0 || j >= days.length) return
-    const next = [...days]
-    ;[next[i], next[j]] = [next[j], next[i]]
-    setDays(next)
+  /** Gli esercizi scritti nel foglio che non sono in libreria ci vengono aggiunti. Restituisce nome → id. */
+  async function syncLibrary(rows: SheetRow[]) {
+    const ids = new Map((exercises ?? []).map((e) => [e.name.trim().toLowerCase(), e.id]))
+    const missing = [...new Map(rows.filter((r) => !ids.has(r.exercise_name.toLowerCase())).map((r) => [r.exercise_name.toLowerCase(), r.exercise_name])).values()]
+    if (missing.length && (profile?.role === 'admin' || profile?.role === 'trainer')) {
+      const { data, error } = await supabase.from('exercises').insert(missing.map((name) => ({ name, muscle_group: 'Full body' }))).select('id, name')
+      if (error) toast.error(`Scheda salvata, ma i nuovi esercizi non sono entrati in libreria: ${errMsg(error)}`)
+      else {
+        for (const e of data) ids.set(e.name.toLowerCase(), e.id)
+        toast.success(`${data.length} ${data.length === 1 ? 'esercizio nuovo aggiunto' : 'esercizi nuovi aggiunti'} alla libreria`)
+      }
+    }
+    return ids
   }
 
-  /* ---- esercizi ---- */
-  function pickExercise(e: Exercise) {
-    if (!pick) return
-    if (pick.replace) setItems(items.map((i) => (i.key === pick.replace ? { ...i, exercise_id: e.id, exercise_name: e.name } : i)))
-    else setItems([...items, { key: crypto.randomUUID(), day_label: pick.day, exercise_id: e.id, exercise_name: e.name, sets: 3, reps: '10', rest_sec: 90, load_note: null, notes: null, sort: items.length, show_photo: photos }])
-    setPick(null)
+  /** Righe della scheda pronte da salvare: tengono l'id delle righe di prima, così lo storico dei pesi del cliente resta collegato. */
+  async function buildItems() {
+    const rows = sheetRows(sheet)
+    const ids = await syncLibrary(rows)
+    const old = [...(plan?.workout_plan_items ?? [])]
+    const take = (match: (o: WorkoutItem) => boolean) => {
+      const i = old.findIndex(match)
+      return i < 0 ? undefined : old.splice(i, 1)[0].id
+    }
+    const items = rows.map((r, idx): ItemRow & { id?: string } => ({ ...r, exercise_id: ids.get(r.exercise_name.toLowerCase()) ?? null, sort: idx, show_photo: photos }))
+    const lower = (s: string) => s.trim().toLowerCase()
+    items.forEach((it) => (it.id = take((o) => o.day_label === it.day_label && lower(o.exercise_name) === lower(it.exercise_name))))
+    items.forEach((it) => (it.id ??= take((o) => lower(o.exercise_name) === lower(it.exercise_name))))
+    return items
   }
-  function update(key: string, patch: Partial<Draft>) {
-    setItems((cur) => cur.map((i) => (i.key === key ? { ...i, ...patch } : i)))
-  }
-  function reorderDay(day: string, newDay: Draft[]) {
-    setItems([...items.filter((i) => i.day_label !== day), ...newDay])
-  }
-  function moveItem(key: string, dir: -1 | 1) {
-    const it = items.find((i) => i.key === key)
-    if (!it) return
-    const list = items.filter((i) => i.day_label === it.day_label)
-    const i = list.indexOf(it)
-    const j = i + dir
-    if (j < 0 || j >= list.length) return
-    ;[list[i], list[j]] = [list[j], list[i]]
-    reorderDay(it.day_label, list)
-  }
-  function setAllPhotos(v: boolean) {
-    setPhotos(v)
-    setItems(items.map((i) => ({ ...i, show_photo: v })))
-  }
-  const rowOf = (i: Draft, idx: number): ItemRow => ({ day_label: i.day_label, exercise_id: i.exercise_id, exercise_name: i.exercise_name, sets: i.sets, reps: i.reps, rest_sec: i.rest_sec, load_note: i.load_note, notes: i.notes, sort: idx, show_photo: i.show_photo })
 
-  /** Salva la scheda aggiornando le righe esistenti (così lo storico dei pesi del cliente resta collegato). */
-  async function savePlan(): Promise<string | null> {
-    const base = { title: title.trim(), goal: goal.trim() || null, notes: notes || null, ends_on: template ? null : ends || null, is_active: active, days, period: period || null }
+  async function savePlan(items: (ItemRow & { id?: string })[]) {
+    const base = { title: title.trim(), goal: goal.trim() || null, notes: notes || null, ends_on: template ? null : ends || null, is_active: active, days: grids.map((g) => g.title), period: period || null, sheet }
     let planId = plan?.id
     if (!planId) {
       const { data, error } = await supabase.from('workout_plans').insert({ ...base, user_id: template ? null : userId, is_template: !!template, created_by: profile!.id, starts_on: isoDate() }).select('id').single()
@@ -354,33 +306,35 @@ export function PlanEditor({ plan, userId, template, onDone }: { plan: WorkoutPl
       const { error } = await supabase.from('workout_plans').update(base).eq('id', planId)
       if (error) throw error
     }
-    const keep = ordered.filter((i) => i.id).map((i) => i.id!)
+    const keep = items.filter((i) => i.id).map((i) => i.id!)
     const removed = (plan?.workout_plan_items ?? []).map((i) => i.id).filter((id) => !keep.includes(id))
     if (removed.length) {
       const { error } = await supabase.from('workout_plan_items').delete().in('id', removed)
       if (error) throw error
     }
-    const existing = ordered.map((i, idx) => ({ i, idx })).filter(({ i }) => i.id)
-    for (const { i, idx } of existing) {
-      const { error } = await supabase.from('workout_plan_items').update(rowOf(i, idx)).eq('id', i.id!)
+    for (const { id, ...row } of items.filter((i) => i.id)) {
+      const { error } = await supabase.from('workout_plan_items').update(row).eq('id', id!)
       if (error) throw error
     }
-    const fresh = ordered.map((i, idx) => ({ i, idx })).filter(({ i }) => !i.id).map(({ i, idx }) => ({ ...rowOf(i, idx), plan_id: planId }))
+    const fresh = items.filter((i) => !i.id).map(({ id: _id, ...row }) => ({ ...row, plan_id: planId }))
     if (fresh.length) {
       const { error } = await supabase.from('workout_plan_items').insert(fresh)
       if (error) throw error
     }
-    return planId
   }
 
   async function save() {
     if (!title.trim()) return toast.error('Dai un titolo alla scheda')
+    if (!grids.length) return toast.error('Aggiungi almeno una griglia al foglio')
+    if (JSON.stringify(sheet).length > 250_000) return toast.error('La scheda è troppo grande: togli qualche griglia o riga vuota')
     if (isNewModel && !asModel && !targets.length) return toast.error('Scegli almeno un cliente, oppure salvala tra le schede della categoria')
     setBusy(true)
     try {
-      if (!isNewModel || asModel) await savePlan()
+      const items = await buildItems()
+      if (!isNewModel || asModel) await savePlan(items)
       if (targets.length) {
-        const failed = await assignPlan({ title: title.trim(), goal: goal.trim() || null, notes: notes || null, days, period: period || null }, ordered.map(rowOf), targets, profile!.id)
+        const rows = items.map(({ id: _id, ...r }) => r)
+        const failed = await assignPlan({ title: title.trim(), goal: goal.trim() || null, notes: notes || null, days: grids.map((g) => g.title), period: period || null, sheet }, rows, targets, profile!.id)
         if (failed) toast.error(`${failed} ${failed === 1 ? 'assegnazione non riuscita' : 'assegnazioni non riuscite'}: puoi assegnare solo ai clienti che segui`)
         if (failed < targets.length) toast.success(`Scheda inviata a ${targets.length - failed} ${targets.length - failed === 1 ? 'cliente' : 'clienti'}: la vedono nella loro app`)
       } else toast.success('Scheda salvata')
@@ -449,7 +403,7 @@ export function PlanEditor({ plan, userId, template, onDone }: { plan: WorkoutPl
         <Field label="Note per il cliente">
           <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Riscaldamento 10' bike, stretching finale…" />
         </Field>
-        <Toggle label="Foto degli esercizi nella scheda" desc="Accende o spegne la foto per tutti gli esercizi. Puoi cambiarla anche esercizio per esercizio." checked={photos} onChange={setAllPhotos} />
+        <Toggle label="Foto degli esercizi nella scheda" desc="Se l'esercizio in libreria ha una foto, compare nella scheda del cliente e nel PDF" checked={photos} onChange={setPhotos} />
         {!template && <Toggle label="Scheda attiva" desc="Le schede archiviate non compaiono più al cliente" checked={active} onChange={setActive} />}
       </Card>
 
@@ -469,195 +423,16 @@ export function PlanEditor({ plan, userId, template, onDone }: { plan: WorkoutPl
         </Card>
       )}
 
-      <div className="mt-6 space-y-4">
-        {days.map((d, di) => {
-          const dayItems = items.filter((i) => i.day_label === d)
-          return (
-            <section key={d} className="card overflow-hidden p-0" aria-label={d}>
-              <div className="flex items-center gap-1.5 border-b border-line/60 bg-surface-2/60 px-3 py-2">
-                <DayName name={d} others={days.filter((x) => x !== d)} onRename={(n) => renameDay(d, n)} />
-                <span className="hidden text-xs text-muted sm:inline">{dayItems.length} esercizi</span>
-                <IconBtn label={`Sposta ${d} su`} disabled={di === 0} onClick={() => moveDay(d, -1)}>
-                  <ArrowUp className="size-4" />
-                </IconBtn>
-                <IconBtn label={`Sposta ${d} giù`} disabled={di === days.length - 1} onClick={() => moveDay(d, 1)}>
-                  <ArrowDown className="size-4" />
-                </IconBtn>
-                <IconBtn label={`Duplica ${d}`} onClick={() => duplicateDay(d)}>
-                  <Copy className="size-4" />
-                </IconBtn>
-                <IconBtn label={`Elimina ${d}`} danger onClick={() => removeDay(d)}>
-                  <Trash2 className="size-4" />
-                </IconBtn>
-              </div>
-              {dayItems.length > 0 && (
-                <div className="hidden grid-cols-[1rem_2.5rem_minmax(0,1.5fr)_repeat(4,4.25rem)_minmax(0,1.3fr)_2rem_2rem] gap-2 px-3 pt-2 text-[11px] font-medium uppercase text-muted lg:grid">
-                  <span />
-                  <span />
-                  <span>Esercizio</span>
-                  <span className="text-center">Serie</span>
-                  <span className="text-center">Ripetiz.</span>
-                  <span className="text-center">Recupero</span>
-                  <span className="text-center">Carico</span>
-                  <span>Note</span>
-                  <span className="text-center">Foto</span>
-                  <span />
-                </div>
-              )}
-              <Reorder.Group axis="y" values={dayItems} onReorder={(v) => reorderDay(d, v)} className="divide-y divide-line/40">
-                {dayItems.map((it) => (
-                  <PlanRow
-                    key={it.key}
-                    it={it}
-                    ex={it.exercise_id ? exById.get(it.exercise_id) : undefined}
-                    onChange={(p) => update(it.key, p)}
-                    onRemove={() => setItems(items.filter((x) => x.key !== it.key))}
-                    onSwap={() => setPick({ day: d, replace: it.key })}
-                    onMove={(dir) => moveItem(it.key, dir)}
-                  />
-                ))}
-              </Reorder.Group>
-              <button onClick={() => setPick({ day: d })} className="flex w-full items-center justify-center gap-2 border-t border-line/40 px-3 py-3 text-sm font-semibold text-gold hover:bg-white/5">
-                <Plus className="size-4" /> Aggiungi esercizio a {d}
-              </button>
-            </section>
-          )
-        })}
-        <button onClick={addDay} className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-line px-4 py-4 text-sm font-semibold text-muted hover:border-gold/60 hover:text-cream">
-          <Plus className="size-4" /> Aggiungi giorno
-        </button>
-      </div>
+      <SheetGrids grids={grids} onChange={setGrids} exerciseNames={exerciseNames} />
+      <p className="mt-3 text-xs text-muted">
+        Scrivi gli esercizi nella colonna "Esercizio" (o nella prima colonna): quelli che non sono in libreria ci vengono aggiunti quando salvi, e il cliente li ritrova nella sua app con diario e record.
+      </p>
 
       <Button block size="lg" className="mt-6" loading={busy} onClick={save}>
         {targets.length ? `Salva e invia a ${targets.length} ${targets.length === 1 ? 'cliente' : 'clienti'}` : 'Salva scheda'}
       </Button>
-      <ExercisePicker open={!!pick} onClose={() => setPick(null)} onPick={pickExercise} exercises={exercises ?? []} />
       {template && <ClientPicker open={pickClients} onClose={() => setPickClients(false)} selected={targets} onChange={setTargets} />}
     </div>
-  )
-}
-
-function IconBtn({ label, onClick, disabled, danger, children }: { label: string; onClick: () => void; disabled?: boolean; danger?: boolean; children: React.ReactNode }) {
-  return (
-    <button type="button" aria-label={label} title={label} disabled={disabled} onClick={onClick} className={`grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-white/5 disabled:opacity-30 ${danger ? 'hover:text-danger' : 'hover:text-cream'}`}>
-      {children}
-    </button>
-  )
-}
-
-/** Nome del giorno modificabile: si conferma uscendo dal campo o con Invio, e non può essere vuoto o uguale a un altro giorno. */
-function DayName({ name, others, onRename }: { name: string; others: string[]; onRename: (n: string) => void }) {
-  const [v, setV] = useState(name)
-  useEffect(() => setV(name), [name])
-  function commit() {
-    const n = v.trim().replace(/\s+/g, ' ').slice(0, 40)
-    if (n === name) return setV(name)
-    if (!n) return setV(name)
-    if (others.some((o) => o.toLowerCase() === n.toLowerCase())) {
-      toast.error(`C'è già un giorno chiamato "${n}"`)
-      return setV(name)
-    }
-    onRename(n)
-  }
-  return (
-    <input
-      aria-label="Nome del giorno"
-      value={v}
-      maxLength={40}
-      onChange={(e) => setV(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-      className="min-w-0 flex-1 rounded-lg bg-transparent px-2 py-1 font-display text-lg uppercase tracking-wide text-gold outline-none focus:bg-night focus:ring-2 focus:ring-gold/30"
-    />
-  )
-}
-
-/** Recupero scritto come si vuole (90, 1:30, 1'30): si converte in secondi uscendo dal campo. */
-function RestInput({ value, onChange }: { value: number | null; onChange: (v: number | null) => void }) {
-  const [v, setV] = useState(fmtRest(value))
-  useEffect(() => setV(fmtRest(value)), [value])
-  return (
-    <Input
-      aria-label="Recupero"
-      value={v}
-      placeholder={`1'30"`}
-      onChange={(e) => setV(e.target.value)}
-      onBlur={() => {
-        const n = parseRest(v)
-        if (n === null && v.trim()) toast.error(`Recupero non valido: scrivi per esempio 90 oppure 1'30`)
-        onChange(n)
-        setV(fmtRest(n))
-      }}
-      className="!px-1 text-center"
-    />
-  )
-}
-
-/** Una riga della griglia: su schermo largo sta tutta su una riga, sul telefono va a capo. */
-function PlanRow({ it, ex, onChange, onRemove, onSwap, onMove }: { it: Draft; ex?: Exercise; onChange: (p: Partial<Draft>) => void; onRemove: () => void; onSwap: () => void; onMove: (dir: -1 | 1) => void }) {
-  const controls = useDragControls()
-  const hasPhoto = !!ex?.images?.length
-  const small = 'mb-0.5 block text-center text-[10px] uppercase text-muted lg:hidden'
-  return (
-    <Reorder.Item
-      value={it}
-      dragListener={false}
-      dragControls={controls}
-      className="grid grid-cols-[1rem_2.5rem_minmax(0,1fr)_2rem_2rem] items-center gap-2 bg-surface px-3 py-2.5 lg:grid-cols-[1rem_2.5rem_minmax(0,1.5fr)_repeat(4,4.25rem)_minmax(0,1.3fr)_2rem_2rem]"
-    >
-      <button
-        type="button"
-        aria-label={`Sposta ${it.exercise_name}: trascina o usa le frecce`}
-        onPointerDown={(e) => controls.start(e)}
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-            e.preventDefault()
-            onMove(e.key === 'ArrowUp' ? -1 : 1)
-          }
-        }}
-        className="cursor-grab touch-none text-muted hover:text-cream"
-      >
-        <GripVertical className="size-4" />
-      </button>
-      <ExerciseThumb media={ex} className={`size-10 ${hasPhoto && !it.show_photo ? 'opacity-30' : ''}`} />
-      <button type="button" onClick={onSwap} title="Cambia esercizio" className="min-w-0 text-left">
-        <span className="block truncate font-semibold leading-tight">{it.exercise_name}</span>
-        <span className="block truncate text-[11px] text-muted">{ex?.muscle_group ?? 'Tocca per cambiarlo'}</span>
-      </button>
-      <div className="order-1 col-span-5 grid grid-cols-4 gap-2 lg:contents">
-        <label>
-          <span className={small}>Serie</span>
-          <Input aria-label="Serie" inputMode="numeric" value={it.sets || ''} onChange={(e) => onChange({ sets: Math.min(99, Number(e.target.value.replace(/\D/g, '')) || 0) })} className="!px-1 text-center" />
-        </label>
-        <label>
-          <span className={small}>Ripetiz.</span>
-          <Input aria-label="Ripetizioni" value={it.reps} maxLength={20} placeholder="10" onChange={(e) => onChange({ reps: e.target.value })} className="!px-1 text-center" />
-        </label>
-        <label>
-          <span className={small}>Recupero</span>
-          <RestInput value={it.rest_sec} onChange={(v) => onChange({ rest_sec: v })} />
-        </label>
-        <label>
-          <span className={small}>Carico</span>
-          <Input aria-label="Carico" value={it.load_note ?? ''} maxLength={40} placeholder="kg" onChange={(e) => onChange({ load_note: e.target.value || null })} className="!px-1 text-center" />
-        </label>
-      </div>
-      <Input aria-label="Note sull'esercizio" value={it.notes ?? ''} maxLength={300} placeholder="Note (es. fermo 2'' in basso)" onChange={(e) => onChange({ notes: e.target.value || null })} className="order-2 col-span-5 !py-2 text-sm lg:order-none lg:col-span-1" />
-      <button
-        type="button"
-        aria-pressed={hasPhoto && it.show_photo}
-        aria-label={hasPhoto ? (it.show_photo ? 'Foto visibile nella scheda: tocca per nasconderla' : 'Foto nascosta: tocca per mostrarla nella scheda') : 'Questo esercizio non ha foto'}
-        title={hasPhoto ? (it.show_photo ? 'Foto visibile nella scheda' : 'Foto nascosta') : 'Nessuna foto: aggiungila dalla libreria esercizi'}
-        disabled={!hasPhoto}
-        onClick={() => onChange({ show_photo: !it.show_photo })}
-        className={`grid size-8 place-items-center rounded-lg disabled:opacity-30 ${hasPhoto && it.show_photo ? 'bg-gold/15 text-gold' : 'text-muted hover:text-cream'}`}
-      >
-        {hasPhoto && it.show_photo ? <ImageIcon className="size-4" /> : <ImageOff className="size-4" />}
-      </button>
-      <button type="button" aria-label={`Rimuovi ${it.exercise_name}`} onClick={onRemove} className="grid size-8 place-items-center rounded-lg text-muted hover:text-danger">
-        <Trash2 className="size-4" />
-      </button>
-    </Reorder.Item>
   )
 }
 
@@ -678,37 +453,6 @@ function SelectedClients({ ids, onRemove }: { ids: string[]; onRemove: (id: stri
         </span>
       ))}
     </div>
-  )
-}
-
-function ExercisePicker({ open, onClose, onPick, exercises }: { open: boolean; onClose: () => void; onPick: (e: Exercise) => void; exercises: Exercise[] }) {
-  const [q, setQ] = useState('')
-  const [g, setG] = useState('')
-  const list = exercises.filter((e) => (!g || e.muscle_group === g) && e.name.toLowerCase().includes(q.toLowerCase()))
-  return (
-    <Sheet open={open} onClose={onClose} title="Esercizi">
-      <div className="relative mb-3">
-        <Search className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted" />
-        <Input className="pl-10" placeholder="Cerca" value={q} onChange={(e) => setQ(e.target.value)} />
-      </div>
-      <div className="no-scrollbar mb-3 flex gap-2 overflow-x-auto">
-        {['', ...GROUPS].map((x) => (
-          <button key={x} onClick={() => setG(x)} className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-bold ${g === x ? 'bg-gold text-ink' : 'bg-surface text-muted'}`}>
-            {x || 'Tutti'}
-          </button>
-        ))}
-      </div>
-      <div className="space-y-1.5">
-        {list.map((e) => (
-          <button key={e.id} onClick={() => onPick(e)} className="flex w-full items-center gap-3 rounded-xl bg-surface/60 p-2.5 text-left hover:bg-surface">
-            <ExerciseThumb media={e} className="size-10" />
-            <span className="flex-1 text-sm font-medium">{e.name}</span>
-            {e.video_url && <Video className="size-4 text-gold" aria-label="Ha un video" />}
-            <span className="text-xs text-muted">{e.muscle_group}</span>
-          </button>
-        ))}
-      </div>
-    </Sheet>
   )
 }
 

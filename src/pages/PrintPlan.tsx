@@ -8,8 +8,8 @@ import { useAuth } from '../context/AuthContext'
 import { fmtDate, fullName } from '../lib/format'
 import { useAsync } from '../lib/hooks'
 import { supabase } from '../lib/supabase'
-import { fmtRest, periodLabel, planDays } from '../lib/plans'
-import type { WorkoutPlan } from '../lib/types'
+import { cleanName, fmtRest, nameCol, periodLabel, planDays } from '../lib/plans'
+import type { WorkoutItem, WorkoutPlan } from '../lib/types'
 
 type PrintablePlan = WorkoutPlan & { client: { first_name: string | null; last_name: string | null } | null }
 
@@ -82,7 +82,9 @@ export default function PrintPlan() {
           {plan.notes && <p className="mt-3 whitespace-pre-line rounded-lg bg-[#FCF8ED] p-3 text-sm">{plan.notes}</p>}
         </section>
 
-        {days.map(([day, items]) => {
+        {plan.sheet?.grids?.length ? (
+          <SheetPrint plan={plan} withPhoto={withPhoto} withVideo={withVideo} />
+        ) : days.map(([day, items]) => {
           return (
             <section key={day} className="day mt-6">
               <h2 className="day-title mb-0 bg-[#032143] px-3 py-1.5 font-display text-xl uppercase tracking-wide text-white">{day}</h2>
@@ -140,5 +142,60 @@ export default function PrintPlan() {
         </footer>
       </article>
     </div>
+  )
+}
+
+/** Le griglie stampate così come le ha scritte il trainer, con foto e QR del video accanto agli esercizi della libreria. */
+function SheetPrint({ plan, withPhoto, withVideo }: { plan: PrintablePlan; withPhoto: boolean; withVideo: boolean }) {
+  const byName = new Map<string, WorkoutItem>()
+  for (const it of plan.workout_plan_items ?? []) byName.set(`${it.day_label}|${it.exercise_name.toLowerCase()}`, it)
+  const cell = 'border border-[#cbd5e0] px-2 py-1.5'
+  return (
+    <>
+      {plan.sheet!.grids.map((g) => {
+        const [header = [], ...rows] = g.cells
+        const nc = nameCol(header)
+        return (
+          <section key={g.id} className="day mt-6">
+            <h2 className="day-title mb-0 bg-[#032143] px-3 py-1.5 font-display text-xl uppercase tracking-wide text-white">{g.title}</h2>
+            <div className="overflow-x-auto print:overflow-visible">
+              <table className="plan-grid w-full border-collapse text-left text-sm">
+                {header.some((h) => h.trim()) && (
+                  <thead>
+                    <tr className="bg-[#FCF8ED] text-[10px] uppercase tracking-wide text-[#4a5568]">
+                      {withPhoto && <th className="w-[24mm] border border-[#cbd5e0] px-1 py-1">Foto</th>}
+                      {header.map((h, j) => (
+                        <th key={j} className="border border-[#cbd5e0] px-2 py-1">
+                          {h}
+                        </th>
+                      ))}
+                      {withVideo && <th className="w-[17mm] border border-[#cbd5e0] px-1 py-1 text-center">Video</th>}
+                    </tr>
+                  </thead>
+                )}
+                <tbody>
+                  {rows.map((r, i) => {
+                    const it = byName.get(`${g.title}|${cleanName(r[nc] ?? '').toLowerCase()}`)
+                    const img = it?.show_photo !== false ? it?.exercises?.images?.[0] : undefined
+                    const video = safeLink(it?.exercises?.video_url)
+                    return (
+                      <tr key={i} className="exercise align-middle">
+                        {withPhoto && <td className="border border-[#cbd5e0] p-1">{img && <img src={exerciseImg(img) ?? ''} alt="" className="aspect-square w-[22mm] rounded object-cover" />}</td>}
+                        {r.map((v, j) => (
+                          <td key={j} className={`${cell} ${j === nc ? 'font-bold' : ''} h-8 whitespace-pre-line`}>
+                            {v}
+                          </td>
+                        ))}
+                        {withVideo && <td className="border border-[#cbd5e0] p-1 text-center">{video && <QRCodeSVG value={video} size={52} fgColor="#032143" className="mx-auto" />}</td>}
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )
+      })}
+    </>
   )
 }

@@ -128,7 +128,7 @@ function PlanTab() {
                   <div className="min-w-0 flex-1">
                     <div className="font-semibold">{it.exercise_name}</div>
                     <div className="mt-0.5 text-sm text-muted">
-                      {it.sets} × {it.reps} {it.rest_sec ? `· rec ${fmtRest(it.rest_sec)}` : ''}
+                      {[it.sets ? `${it.sets} × ${it.reps || '–'}` : it.reps, it.rest_sec ? `rec ${fmtRest(it.rest_sec)}` : ''].filter(Boolean).join(' · ')}
                     </div>
                     {(it.load_note || it.notes) && <div className="mt-1 text-xs text-gold/90">{[it.load_note, it.notes].filter(Boolean).join(' · ')}</div>}
                   </div>
@@ -238,8 +238,8 @@ function LogSheet({ item, onClose, logs, onSaved }: { item: WorkoutItem | null; 
         <div className="space-y-4">
           <ExerciseDetails media={item.exercises} name={item.exercise_name} />
           <div className="flex flex-wrap gap-2">
-            <Badge tone="gold">{item.sets} serie</Badge>
-            <Badge tone="blue">{item.reps} ripetizioni</Badge>
+            {item.sets > 0 && <Badge tone="gold">{item.sets} serie</Badge>}
+            {item.reps && <Badge tone="blue">{item.reps} ripetizioni</Badge>}
             {item.load_note && <Badge>{item.load_note}</Badge>}
             {best > 0 && (
               <Badge tone="green">

@@ -596,7 +596,7 @@ function PlansTab({ c }: { c: Profile }) {
     const start = isoDate()
     const { data: p, error } = await supabase
       .from('workout_plans')
-      .insert({ user_id: c.id, title: t.title, goal: t.goal, notes: t.notes, days: t.days ?? [], period: t.period, starts_on: start, ends_on: periodEnd(t.period, start), created_by: profile!.id })
+      .insert({ user_id: c.id, title: t.title, goal: t.goal, notes: t.notes, days: t.days ?? [], period: t.period, sheet: t.sheet ?? null, starts_on: start, ends_on: periodEnd(t.period, start), created_by: profile!.id })
       .select()
       .single()
     if (error) return toast.error(errMsg(error))
