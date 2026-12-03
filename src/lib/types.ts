@@ -176,7 +176,22 @@ export interface WorkoutPlan {
   /** giorni della scheda in ordine (anche senza esercizi) */
   days: string[]
   period: PlanPeriod | null
+  /** il foglio scritto dal trainer: griglie libere (null nelle schede create prima del foglio) */
+  sheet: PlanSheet | null
   workout_plan_items?: WorkoutItem[]
+}
+
+/** Una griglia del foglio: la prima riga è l'intestazione, il resto lo scrive il trainer come vuole. */
+export interface SheetGrid {
+  id: string
+  title: string
+  cells: string[][]
+}
+
+export interface PlanSheet {
+  grids: SheetGrid[]
+  /** foto degli esercizi della libreria nella scheda */
+  photos?: boolean
 }
 
 export interface WorkoutItem {

@@ -1,4 +1,4 @@
-import type { PlanPeriod, WorkoutItem, WorkoutPlan } from './types'
+import type { PlanPeriod, PlanSheet, SheetGrid, WorkoutItem, WorkoutPlan } from './types'
 
 /** Durate proposte per una scheda, in settimane. */
 export const PLAN_PERIODS: { value: PlanPeriod; label: string; weeks: number }[] = [
@@ -44,4 +44,84 @@ export function parseRest(v: string): number | null {
   if (m) return Number(m[1]) * 60 + Number(m[2] || 0)
   const n = Number(t.replace(/["”]/g, ''))
   return Number.isFinite(n) && n >= 0 ? Math.min(Math.round(n), 3600) : null
+}
+
+/* ================= Foglio a griglie libere ================= */
+export const GRID_MAX = { grids: 31, rows: 60, cols: 12, cell: 200 }
+export const DEFAULT_HEADER = ['Esercizio', 'Serie', 'Ripetizioni', 'Recupero', 'Carico', 'Note']
+
+type ColRole = 'name' | 'sets' | 'reps' | 'rest' | 'load' | 'notes'
+/** Capisce dall'intestazione cosa c'è in una colonna (serve per la vista cliente e il diario). */
+export function colRole(h: string | undefined): ColRole | null {
+  const t = (h ?? '').trim().toLowerCase()
+  if (!t) return null
+  if (/eserciz/.test(t)) return 'name'
+  if (/^(serie|set)/.test(t)) return 'sets'
+  if (/^(rip|reps?\b)/.test(t)) return 'reps'
+  if (/^(recup|rec\b|pausa)/.test(t)) return 'rest'
+  if (/^(caric|peso|kg\b)/.test(t)) return 'load'
+  if (t.startsWith('not')) return 'notes'
+  return null
+}
+
+/** Colonna con il nome dell'esercizio: quella intitolata "Esercizio", altrimenti la prima. */
+export const nameCol = (header: string[]) => Math.max(0, header.findIndex((h) => colRole(h) === 'name'))
+
+/** Testo che vale come nome di esercizio (non vuoto, non solo numeri o simboli). */
+export const isExerciseName = (s: string) => s.trim().length >= 2 && /\p{L}/u.test(s)
+export const cleanName = (s: string) => s.trim().replace(/\s+/g, ' ').slice(0, 80)
+
+/** Griglia vuota; header = nomi delle colonne da scrivere nella prima riga (null = prima riga vuota). */
+export const emptyGrid = (title: string, rows: number, cols: number, header: string[] | null): SheetGrid => ({
+  id: crypto.randomUUID(),
+  title,
+  cells: Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => (r === 0 && header ? (header[c] ?? '').trim().slice(0, GRID_MAX.cell) : ''))),
+})
+
+/** Le schede fatte prima del foglio diventano griglie, una per giorno. */
+export function sheetOf(plan: Pick<WorkoutPlan, 'sheet' | 'days' | 'workout_plan_items'> | null | undefined): PlanSheet {
+  if (plan?.sheet?.grids?.length) return plan.sheet
+  const grids = planDays(plan).map(([day, items]) => ({
+    id: crypto.randomUUID(),
+    title: day,
+    cells: [
+      [...DEFAULT_HEADER],
+      ...items.map((i) => [i.exercise_name, i.sets ? String(i.sets) : '', i.reps ?? '', fmtRest(i.rest_sec), i.load_note ?? '', i.notes ?? '']),
+      ...Array.from({ length: Math.max(0, 4 - items.length) }, () => DEFAULT_HEADER.map(() => '')),
+    ],
+  }))
+  const items = plan?.workout_plan_items ?? []
+  return { grids, photos: !items.length || items.some((i) => i.show_photo) }
+}
+
+export type SheetRow = Pick<WorkoutItem, 'day_label' | 'exercise_name' | 'sets' | 'reps' | 'rest_sec' | 'load_note' | 'notes'>
+/**
+ * Dalle griglie ricava gli esercizi (una riga con un nome = un esercizio), così il cliente
+ * continua ad avere diario, record e timer di recupero. Le colonne inventate dal trainer finiscono nelle note.
+ */
+export function sheetRows(sheet: PlanSheet): SheetRow[] {
+  const out: SheetRow[] = []
+  for (const g of sheet.grids) {
+    const [header = [], ...rows] = g.cells
+    const nc = nameCol(header)
+    for (const r of rows) {
+      const name = cleanName(r[nc] ?? '')
+      if (!isExerciseName(name)) continue
+      const row: SheetRow = { day_label: g.title, exercise_name: name, sets: 0, reps: '', rest_sec: null, load_note: null, notes: null }
+      const extra: string[] = []
+      r.forEach((raw, j) => {
+        const v = raw.trim()
+        if (j === nc || !v) return
+        const role = colRole(header[j])
+        if (role === 'sets' && /^\d{1,2}$/.test(v)) row.sets = Number(v)
+        else if (role === 'reps' && v.length <= 20) row.reps = v
+        else if (role === 'rest' && parseRest(v) !== null) row.rest_sec = parseRest(v)
+        else if (role === 'load' && v.length <= 40) row.load_note = v
+        else extra.push(role === 'notes' || !header[j]?.trim() ? v : `${header[j].trim()}: ${v}`)
+      })
+      row.notes = extra.join(' · ').slice(0, 300) || null
+      out.push(row)
+    }
+  }
+  return out
 }
