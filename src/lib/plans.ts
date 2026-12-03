@@ -71,10 +71,11 @@ export const nameCol = (header: string[]) => Math.max(0, header.findIndex((h) =>
 export const isExerciseName = (s: string) => s.trim().length >= 2 && /\p{L}/u.test(s)
 export const cleanName = (s: string) => s.trim().replace(/\s+/g, ' ').slice(0, 80)
 
-export const emptyGrid = (title: string, rows: number, cols: number, header: boolean): SheetGrid => ({
+/** Griglia vuota; header = nomi delle colonne da scrivere nella prima riga (null = prima riga vuota). */
+export const emptyGrid = (title: string, rows: number, cols: number, header: string[] | null): SheetGrid => ({
   id: crypto.randomUUID(),
   title,
-  cells: Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => (r === 0 && header ? DEFAULT_HEADER[c] ?? '' : ''))),
+  cells: Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => (r === 0 && header ? (header[c] ?? '').trim().slice(0, GRID_MAX.cell) : ''))),
 })
 
 /** Le schede fatte prima del foglio diventano griglie, una per giorno. */

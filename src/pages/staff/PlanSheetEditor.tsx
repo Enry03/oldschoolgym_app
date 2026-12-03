@@ -141,7 +141,8 @@ function GridTable({ grid, onCells }: { grid: SheetGrid; onCells: (c: string[][]
                         value={v}
                         maxLength={GRID_MAX.cell}
                         list={r > 0 && c === nc ? 'exercise-names' : undefined}
-                        placeholder={r === 0 ? 'Titolo' : ''}
+                        placeholder={r === 0 ? 'Nome colonna' : ''}
+                        title={r === 0 ? 'Tocca per cambiare il nome della colonna' : undefined}
                         onFocus={() => setSel({ r, c })}
                         onChange={(e) => write(r, c, e.target.value)}
                         onKeyDown={(e) => {
@@ -152,7 +153,7 @@ function GridTable({ grid, onCells }: { grid: SheetGrid; onCells: (c: string[][]
                         }}
                         className={`block w-full bg-transparent px-2 py-2.5 outline-none placeholder:text-muted/40 focus:bg-night focus:ring-2 focus:ring-inset focus:ring-gold/40 ${
                           c === nc ? 'min-w-[10rem]' : 'min-w-[5.5rem]'
-                        } ${r === 0 ? 'text-xs font-semibold uppercase text-gold' : 'text-cream'} ${on ? 'bg-night' : ''}`}
+                        } ${r === 0 ? 'cursor-text text-xs font-semibold uppercase text-gold underline decoration-gold/30 decoration-dashed underline-offset-4 focus:normal-case focus:no-underline' : 'text-cream'} ${on ? 'bg-night' : ''}`}
                       />
                     </td>
                   )
@@ -188,7 +189,7 @@ function GridTable({ grid, onCells }: { grid: SheetGrid; onCells: (c: string[][]
           </>
         ) : (
           <span className="text-muted">
-            {rows} × {cols} · tocca una cella per aggiungere o togliere righe e colonne
+            {rows} × {cols} · tocca una cella (anche i titoli delle colonne) per scriverci o per aggiungere e togliere righe e colonne
           </span>
         )}
       </div>
@@ -209,6 +210,9 @@ function AddGridSheet({ open, onClose, titles, onAdd }: { open: boolean; onClose
   const [rows, setRows] = useState('8')
   const [cols, setCols] = useState('6')
   const [header, setHeader] = useState(true)
+  const [names, setNames] = useState<string[]>(DEFAULT_HEADER)
+  const nCols = clamp(Number(cols), 1, GRID_MAX.cols)
+  const colNames = Array.from({ length: nCols }, (_, c) => names[c] ?? DEFAULT_HEADER[c] ?? '')
   useEffect(() => {
     if (open) setTitle(nextDayName(titles))
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -218,7 +222,7 @@ function AddGridSheet({ open, onClose, titles, onAdd }: { open: boolean; onClose
     const t = title.trim().replace(/\s+/g, ' ').slice(0, 40)
     if (!t) return toast.error('Dai un titolo alla griglia')
     if (titles.some((x) => x.toLowerCase() === t.toLowerCase())) return toast.error(`C'è già una griglia chiamata "${t}"`)
-    onAdd(emptyGrid(t, clamp(Number(rows), 1, GRID_MAX.rows), clamp(Number(cols), 1, GRID_MAX.cols), header))
+    onAdd(emptyGrid(t, clamp(Number(rows), 1, GRID_MAX.rows), nCols, header ? colNames : null))
     onClose()
   }
 
@@ -237,7 +241,22 @@ function AddGridSheet({ open, onClose, titles, onAdd }: { open: boolean; onClose
             <Input type="number" inputMode="numeric" min={1} max={GRID_MAX.cols} value={cols} onChange={(e) => setCols(e.target.value)} />
           </Field>
         </div>
-        <Toggle label="Intestazione già scritta" desc={`Prima riga con ${DEFAULT_HEADER.slice(0, clamp(Number(cols), 1, GRID_MAX.cols)).join(', ')}. Puoi cambiarla quando vuoi.`} checked={header} onChange={setHeader} />
+        <Toggle label="Intestazione nella prima riga" desc="I nomi delle colonne: scrivili come vuoi, e puoi cambiarli anche dopo toccandoli nella griglia." checked={header} onChange={setHeader} />
+        {header && (
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {colNames.map((n, c) => (
+              <Input
+                key={c}
+                aria-label={`Nome colonna ${c + 1}`}
+                value={n}
+                maxLength={40}
+                placeholder={`Colonna ${c + 1}`}
+                onChange={(e) => setNames(colNames.map((x, j) => (j === c ? e.target.value : x)))}
+                className="!py-2 text-sm"
+              />
+            ))}
+          </div>
+        )}
         <p className="text-xs text-muted">Righe e colonne si possono aggiungere o togliere anche dopo.</p>
       </div>
     </Sheet>
