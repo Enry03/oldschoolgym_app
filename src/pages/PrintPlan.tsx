@@ -8,7 +8,7 @@ import { useAuth } from '../context/AuthContext'
 import { fmtDate, fullName } from '../lib/format'
 import { useAsync } from '../lib/hooks'
 import { supabase } from '../lib/supabase'
-import { cleanName, fmtRest, nameCol, periodLabel, planDays } from '../lib/plans'
+import { cleanName, fmtRest, gridSize, nameCol, periodLabel, planDays } from '../lib/plans'
 import type { WorkoutItem, WorkoutPlan } from '../lib/types'
 
 type PrintablePlan = WorkoutPlan & { client: { first_name: string | null; last_name: string | null } | null }
@@ -155,10 +155,11 @@ function SheetPrint({ plan, withPhoto, withVideo }: { plan: PrintablePlan; withP
       {plan.sheet!.grids.map((g) => {
         const [header = [], ...rows] = g.cells
         const nc = nameCol(header)
+        const size = gridSize(g)
         return (
           <section key={g.id} className="day mt-6">
             <h2 className="day-title mb-0 bg-[#032143] px-3 py-1.5 font-display text-xl uppercase tracking-wide text-white">{g.title}</h2>
-            <div className="overflow-x-auto print:overflow-visible">
+            <div className="overflow-x-auto print:overflow-visible" style={size !== 100 ? { zoom: size / 100 } : undefined}>
               <table className="plan-grid w-full border-collapse text-left text-sm">
                 {header.some((h) => h.trim()) && (
                   <thead>

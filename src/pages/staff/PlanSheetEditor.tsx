@@ -1,8 +1,8 @@
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Copy, Plus, Table2, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Copy, Minus, Plus, Table2, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Button, Field, Input, Sheet, Toggle } from '../../components/ui'
-import { DEFAULT_HEADER, GRID_MAX, emptyGrid, nameCol } from '../../lib/plans'
+import { DEFAULT_HEADER, GRID_MAX, GRID_SIZE, emptyGrid, gridSize, nameCol } from '../../lib/plans'
 import type { SheetGrid } from '../../lib/types'
 
 /** Primo nome libero tra Giorno A, Giorno B... (poi Giorno 27, 28...). */
@@ -34,7 +34,7 @@ export function SheetGrids({ grids, onChange, exerciseNames }: { grids: SheetGri
   function duplicate(i: number) {
     if (grids.length >= GRID_MAX.grids) return toast.error(`Al massimo ${GRID_MAX.grids} griglie per scheda`)
     const g = grids[i]
-    onChange([...grids.slice(0, i + 1), { id: crypto.randomUUID(), title: nextDayName(titles), cells: g.cells.map((r) => [...r]) }, ...grids.slice(i + 1)])
+    onChange([...grids.slice(0, i + 1), { id: crypto.randomUUID(), title: nextDayName(titles), cells: g.cells.map((r) => [...r]), size: g.size }, ...grids.slice(i + 1)])
   }
   function remove(g: SheetGrid) {
     const filled = g.cells.slice(1).some((r) => r.some((c) => c.trim()))
@@ -74,6 +74,7 @@ export function SheetGrids({ grids, onChange, exerciseNames }: { grids: SheetGri
             </IconBtn>
           </div>
           <GridTable grid={g} onCells={(cells) => set(g.id, { cells })} />
+          <GridSizeBar grid={g} onSize={(size) => set(g.id, { size })} />
         </section>
       ))}
       <button
@@ -84,6 +85,39 @@ export function SheetGrids({ grids, onChange, exerciseNames }: { grids: SheetGri
         <Plus className="size-4" /> Aggiungi griglia
       </button>
       <AddGridSheet open={adding} onClose={() => setAdding(false)} titles={titles} onAdd={(g) => onChange([...grids, g])} />
+    </div>
+  )
+}
+
+/** Grandezza della griglia nella stampa e nel PDF: più piccola per farla stare nel foglio, più grande per leggerla meglio. */
+function GridSizeBar({ grid, onSize }: { grid: SheetGrid; onSize: (n: number) => void }) {
+  const size = gridSize(grid)
+  return (
+    <div className="flex items-center gap-2 border-t border-line/40 px-3 py-1.5 text-xs">
+      <span className="text-muted">Grandezza in stampa</span>
+      <div className="ml-auto inline-flex items-center rounded-lg bg-white/5">
+        <button
+          type="button"
+          aria-label={`Rimpicciolisci ${grid.title} in stampa`}
+          disabled={size <= GRID_SIZE.min}
+          onClick={() => onSize(size - GRID_SIZE.step)}
+          className="grid size-9 place-items-center rounded-lg text-cream hover:bg-white/10 disabled:opacity-40"
+        >
+          <Minus className="size-4" />
+        </button>
+        <output aria-live="polite" className="w-11 text-center text-sm font-bold tabular-nums text-cream">
+          {size}%
+        </output>
+        <button
+          type="button"
+          aria-label={`Ingrandisci ${grid.title} in stampa`}
+          disabled={size >= GRID_SIZE.max}
+          onClick={() => onSize(size + GRID_SIZE.step)}
+          className="grid size-9 place-items-center rounded-lg text-cream hover:bg-white/10 disabled:opacity-40"
+        >
+          <Plus className="size-4" />
+        </button>
+      </div>
     </div>
   )
 }

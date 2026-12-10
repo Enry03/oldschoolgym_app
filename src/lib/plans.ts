@@ -48,6 +48,10 @@ export function parseRest(v: string): number | null {
 
 /* ================= Foglio a griglie libere ================= */
 export const GRID_MAX = { grids: 31, rows: 60, cols: 12, cell: 200 }
+/** Grandezza di una griglia in stampa: dal 60% al 130%, a passi del 10%. */
+export const GRID_SIZE = { min: 60, max: 130, step: 10 }
+export const gridSize = (g: Pick<SheetGrid, 'size'>) =>
+  typeof g.size === 'number' && Number.isFinite(g.size) ? Math.min(GRID_SIZE.max, Math.max(GRID_SIZE.min, Math.round(g.size / 10) * 10)) : 100
 export const DEFAULT_HEADER = ['Esercizio', 'Serie', 'Ripetizioni', 'Recupero', 'Carico', 'Note']
 
 type ColRole = 'name' | 'sets' | 'reps' | 'rest' | 'load' | 'notes'
