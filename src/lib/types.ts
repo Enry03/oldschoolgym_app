@@ -186,6 +186,8 @@ export interface SheetGrid {
   id: string
   title: string
   cells: string[][]
+  /** grandezza della griglia nella stampa e nel PDF, in percentuale (100 = normale) */
+  size?: number
 }
 
 export interface PlanSheet {
