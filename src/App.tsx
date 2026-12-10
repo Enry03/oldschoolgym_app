@@ -32,6 +32,8 @@ const ClientDetail = lazy(() => import('./pages/staff/ClientDetail'))
 const StaffCalendar = lazy(() => import('./pages/staff/StaffCalendar'))
 const Checkin = lazy(() => import('./pages/staff/Checkin'))
 const Workouts = lazy(() => import('./pages/staff/Workouts'))
+const ManualClients = lazy(() => import('./pages/staff/ManualClients'))
+const ManualClientDetail = lazy(() => import('./pages/staff/ManualClients').then((m) => ({ default: m.ManualClientDetail })))
 const admin = (k: string) => lazy(() => import('./pages/staff/Admin').then((m) => ({ default: (m as unknown as Record<string, React.ComponentType>)[k] })))
 const More = admin('More')
 const Comms = admin('Comms')
@@ -86,6 +88,8 @@ export default function App() {
                 <Route index element={<StaffDashboard />} />
                 <Route path="clienti" element={<Clients />} />
                 <Route path="clienti/:id" element={<ClientDetail />} />
+                <Route path="clienti-a-mano" element={<ManualClients />} />
+                <Route path="clienti-a-mano/:id" element={<ManualClientDetail />} />
                 <Route path="calendario" element={<StaffCalendar />} />
                 <Route path="checkin" element={<Checkin />} />
                 <Route path="tablet" element={<Tablets />} />
