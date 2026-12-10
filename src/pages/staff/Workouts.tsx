@@ -1,5 +1,5 @@
 import { Check, FileDown, ImagePlus, Plus, Search, Trash2, UserPlus, Video, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { exerciseImg, removeExercisePhotos, safeLink, uploadExercisePhoto } from '../../components/ExerciseMedia'
@@ -248,10 +248,16 @@ export function PlanEditor({ plan, userId, template, onDone }: { plan: WorkoutPl
   const [photos, setPhotos] = useState(initial.photos ?? true)
   const [busy, setBusy] = useState(false)
   const { data: exercises } = useAsync(async () => {
-    const { data } = await supabase.from('exercises').select('id, name').order('name')
-    return (data as Pick<Exercise, 'id' | 'name'>[]) ?? []
+    const { data } = await supabase.from('exercises').select('id, name, images, video_url').order('name')
+    return (data as Pick<Exercise, 'id' | 'name' | 'images' | 'video_url'>[]) ?? []
   })
-  const exerciseNames = useMemo(() => (exercises ?? []).map((e) => e.name), [exercises])
+  // nome dell'atleta nell'intestazione del foglio (le schede modello non ce l'hanno)
+  const { data: athlete } = useAsync(async () => {
+    const uid = plan?.user_id ?? userId
+    if (template || !uid) return null
+    const { data } = await supabase.from('profiles').select('first_name, last_name').eq('id', uid).maybeSingle()
+    return data ? fullName(data) : null
+  }, [plan?.user_id, userId, template])
   const { data: catsUsed } = useAsync(async () => {
     const { data } = await supabase.from('workout_plans').select('goal').eq('is_template', true)
     return [...new Set([...CATEGORIES, ...((data ?? []) as { goal: string | null }[]).map((r) => r.goal).filter((g): g is string => !!g)])]
@@ -423,7 +429,7 @@ export function PlanEditor({ plan, userId, template, onDone }: { plan: WorkoutPl
         </Card>
       )}
 
-      <SheetGrids grids={grids} onChange={setGrids} exerciseNames={exerciseNames} />
+      <SheetGrids grids={grids} onChange={setGrids} exercises={exercises ?? []} photos={photos} title={title} athlete={athlete} notes={notes} />
       <p className="mt-3 text-xs text-muted">
         Scrivi gli esercizi nella colonna "Esercizio" (o nella prima colonna): quelli che non sono in libreria ci vengono aggiunti quando salvi, e il cliente li ritrova nella sua app con diario e record.
       </p>

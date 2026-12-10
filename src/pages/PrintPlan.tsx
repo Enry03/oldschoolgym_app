@@ -3,12 +3,12 @@ import { QRCodeSVG } from 'qrcode.react'
 import { useMemo } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { exerciseImg, safeLink } from '../components/ExerciseMedia'
-import { Empty, Logo, Spinner } from '../components/ui'
-import { useAuth } from '../context/AuthContext'
-import { fmtDate, fullName } from '../lib/format'
+import { PaperHeader } from '../components/PlanPaper'
+import { Empty, Spinner } from '../components/ui'
+import { fullName } from '../lib/format'
 import { useAsync } from '../lib/hooks'
 import { supabase } from '../lib/supabase'
-import { cleanName, fmtRest, gridSize, nameCol, periodLabel, planDays } from '../lib/plans'
+import { cleanName, fmtRest, gridSize, nameCol, planDays } from '../lib/plans'
 import type { WorkoutItem, WorkoutPlan } from '../lib/types'
 
 type PrintablePlan = WorkoutPlan & { client: { first_name: string | null; last_name: string | null } | null }
@@ -20,7 +20,6 @@ type PrintablePlan = WorkoutPlan & { client: { first_name: string | null; last_n
 export default function PrintPlan() {
   const { id } = useParams()
   const nav = useNavigate()
-  const { settings } = useAuth()
   const { data: plan, loading } = useAsync(async () => {
     const { data } = await supabase
       .from('workout_plans')
@@ -43,7 +42,6 @@ export default function PrintPlan() {
   const all = days.flatMap(([, items]) => items)
   const withPhoto = all.some((it) => it.show_photo !== false && it.exercises?.images?.length)
   const withVideo = all.some((it) => safeLink(it.exercises?.video_url))
-  const contacts = [settings?.address, settings?.phone, settings?.instagram && `@${settings.instagram.replace(/^@/, '')}`].filter(Boolean).join(' · ')
 
   return (
     <div className="print-page min-h-dvh bg-night py-4 print:bg-white print:py-0">
@@ -58,35 +56,13 @@ export default function PrintPlan() {
       </div>
 
       <article className="sheet mx-auto max-w-[210mm] bg-white px-[12mm] py-[12mm] text-[#0b1730] shadow-2xl print:max-w-none print:px-1 print:py-0 print:shadow-none">
-        <header className="flex items-center gap-4 border-b-4 border-[#032143] pb-4">
-          <Logo size={72} />
-          <div className="min-w-0 flex-1">
-            <div className="font-varsity text-2xl leading-none text-[#032143]">{settings?.name ?? 'OldSchool Gym'}</div>
-            {contacts && <div className="mt-1 text-xs text-[#4a5568]">{contacts}</div>}
-          </div>
-          {plan.goal && <span className="rounded-md bg-[#F5C518] px-3 py-1 text-sm font-bold uppercase tracking-wide text-[#032143]">{plan.goal}</span>}
-        </header>
-
-        <section className="mt-5">
-          <h1 className="font-display text-4xl uppercase leading-none text-[#032143]">{plan.title}</h1>
-          <div className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-sm text-[#4a5568]">
-            {plan.client && (
-              <span>
-                Atleta: <strong className="text-[#0b1730]">{fullName(plan.client)}</strong>
-              </span>
-            )}
-            {plan.starts_on && <span>Dal {fmtDate(plan.starts_on)}</span>}
-            {plan.ends_on && <span>Al {fmtDate(plan.ends_on)}</span>}
-            {periodLabel(plan.period) && <span>Durata: {periodLabel(plan.period)}</span>}
-          </div>
-          {plan.notes && <p className="mt-3 whitespace-pre-line rounded-lg bg-[#FCF8ED] p-3 text-sm">{plan.notes}</p>}
-        </section>
+        <PaperHeader title={plan.title} athlete={plan.client ? fullName(plan.client) : null} notes={plan.notes} />
 
         {plan.sheet?.grids?.length ? (
           <SheetPrint plan={plan} withPhoto={withPhoto} withVideo={withVideo} />
         ) : days.map(([day, items]) => {
           return (
-            <section key={day} className="day mt-6">
+            <section key={day} className="day mt-4">
               <h2 className="day-title mb-0 bg-[#032143] px-3 py-1.5 font-display text-xl uppercase tracking-wide text-white">{day}</h2>
               {items.length === 0 ? (
                 <p className="border border-t-0 border-[#cbd5e0] px-3 py-3 text-sm text-[#718096]">Nessun esercizio</p>
@@ -136,10 +112,7 @@ export default function PrintPlan() {
           )
         })}
 
-        <footer className="mt-8 flex items-center justify-between border-t border-[#e2e8f0] pt-3 text-[10px] text-[#718096]">
-          <span>Scheda preparata dal tuo trainer · non modificare i carichi senza parlarne in sala</span>
-          {withVideo && <span>Inquadra i QR per vedere i video</span>}
-        </footer>
+        {withVideo && <footer className="mt-4 text-right text-[10px] text-[#718096]">Inquadra i QR per vedere i video</footer>}
       </article>
     </div>
   )
@@ -157,7 +130,7 @@ function SheetPrint({ plan, withPhoto, withVideo }: { plan: PrintablePlan; withP
         const nc = nameCol(header)
         const size = gridSize(g)
         return (
-          <section key={g.id} className="day mt-6">
+          <section key={g.id} className="day mt-4">
             <h2 className="day-title mb-0 bg-[#032143] px-3 py-1.5 font-display text-xl uppercase tracking-wide text-white">{g.title}</h2>
             <div className="overflow-x-auto print:overflow-visible" style={size !== 100 ? { zoom: size / 100 } : undefined}>
               <table className="plan-grid w-full border-collapse text-left text-sm">
@@ -183,7 +156,7 @@ function SheetPrint({ plan, withPhoto, withVideo }: { plan: PrintablePlan; withP
                       <tr key={i} className="exercise align-middle">
                         {withPhoto && <td className="border border-[#cbd5e0] p-1">{img && <img src={exerciseImg(img) ?? ''} alt="" className="aspect-square w-[22mm] rounded object-cover" />}</td>}
                         {r.map((v, j) => (
-                          <td key={j} className={`${cell} ${j === nc ? 'font-bold' : ''} h-8 whitespace-pre-line`}>
+                          <td key={j} className={`${cell} ${j === nc ? 'whitespace-nowrap font-bold' : 'whitespace-pre-line'} h-8`}>
                             {v}
                           </td>
                         ))}
