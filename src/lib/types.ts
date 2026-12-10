@@ -336,3 +336,36 @@ export interface ProgressPhoto {
   created_at?: string
   url?: string | null
 }
+
+/** Cliente segnato a mano dallo staff (non ha un account dell'app). */
+export interface ManualClient {
+  id: string
+  first_name: string
+  last_name: string
+  phone: string | null
+  birth_date: string | null
+  height_cm: number | null
+  weight_kg: number | null
+  notes: string | null
+  cert_ok: boolean
+  cert_expires_on: string | null
+  profile_id: string | null
+  created_at: string
+  updated_at: string
+}
+
+/** Tessera ingressi di un cliente a mano: griglia libera, pagata o no a prescindere da quando finisce. */
+export interface ManualCard {
+  id: string
+  client_id: string
+  title: string
+  /** rows: ogni riga è un ingresso (prima riga = titoli); boxes: ogni casella è un ingresso */
+  layout: 'rows' | 'boxes'
+  cells: string[][]
+  completed: boolean
+  paid: boolean
+  paid_on: string | null
+  amount_cents: number | null
+  notes: string | null
+  created_at: string
+}

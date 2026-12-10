@@ -1,6 +1,6 @@
 import clsx from 'clsx'
 import { m } from 'motion/react'
-import { CalendarDays, Clock3, FileCheck2, RefreshCw, ShieldX, Dumbbell, Home, LayoutDashboard, LogOut, Megaphone, Menu, ScanLine, User, Users } from 'lucide-react'
+import { CalendarDays, Clock3, FileCheck2, RefreshCw, ShieldX, Dumbbell, Home, LayoutDashboard, LogOut, Megaphone, Menu, NotebookPen, ScanLine, User, Users } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -348,6 +348,7 @@ export function StaffLayout() {
   const { isFront } = useAuth()
   usePrefetch([() => import('../pages/staff/Dashboard'), () => import('../pages/staff/Clients'), () => import('../pages/staff/StaffCalendar'), () => import('../pages/staff/Checkin'), () => import('../pages/staff/Admin')])
   const extra: NavItem[] = [
+    { to: '/staff/clienti-a-mano', label: 'Clienti a mano', icon: NotebookPen },
     { to: '/staff/checkin', label: 'Check-in QR', icon: ScanLine },
     { to: '/staff/schede', label: 'Schede ed esercizi', icon: Dumbbell },
     ...(isFront ? [{ to: '/staff/comunicazioni', label: 'Comunicazioni', icon: Megaphone }] : []),
