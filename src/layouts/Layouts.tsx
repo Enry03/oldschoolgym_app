@@ -1,6 +1,6 @@
 import clsx from 'clsx'
 import { m } from 'motion/react'
-import { CalendarDays, Clock3, FileCheck2, RefreshCw, ShieldX, Dumbbell, Home, LayoutDashboard, LogOut, Menu, ScanLine, User, Users } from 'lucide-react'
+import { CalendarDays, Clock3, FileCheck2, RefreshCw, ShieldX, Dumbbell, Home, LayoutDashboard, LogOut, Megaphone, Menu, ScanLine, User, Users } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -74,10 +74,17 @@ function BottomNav({ items, center }: { items: NavItem[]; center: { to: string; 
   )
 }
 
-function SideNav({ items, extra }: { items: NavItem[]; extra?: NavItem[] }) {
+// Menu laterale (computer): in alto le sezioni di lavoro, in fondo "Altro" e l'account,
+// come nelle app di gestione più usate (le voci secondarie e l'uscita non stanno in mezzo al lavoro).
+function SideNav({ items, footer }: { items: NavItem[]; footer: NavItem[] }) {
   const { profile, signOut } = useAuth()
   const nav = useNavigate()
-  const all = [...items, ...(extra ?? [])]
+  const link = (it: NavItem) => (
+    <NavLink key={it.to} to={it.to} end={it.end} className={({ isActive }) => clsx('flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors', isActive ? 'bg-white/8 text-gold' : 'text-cream/75 hover:bg-white/5')}>
+      <it.icon className="size-[18px]" />
+      {it.label}
+    </NavLink>
+  )
   return (
     <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-line/50 bg-night/60 p-5 md:flex">
       <div className="mb-8 flex items-center gap-3">
@@ -87,13 +94,11 @@ function SideNav({ items, extra }: { items: NavItem[]; extra?: NavItem[] }) {
           <div className="text-xs text-gold">Gym · Pineto</div>
         </div>
       </div>
-      <nav className="flex-1 space-y-1 overflow-y-auto">
-        {all.map((it) => (
-          <NavLink key={it.to} to={it.to} end={it.end} className={({ isActive }) => clsx('flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors', isActive ? 'bg-white/8 text-gold' : 'text-cream/75 hover:bg-white/5')}>
-            <it.icon className="size-[18px]" />
-            {it.label}
-          </NavLink>
-        ))}
+      <nav aria-label="Menu principale" className="flex-1 space-y-1 overflow-y-auto">
+        {items.map(link)}
+      </nav>
+      <nav aria-label="Altre sezioni" className="mt-4 space-y-1 border-t border-line/50 pt-4">
+        {footer.map(link)}
       </nav>
       <div className="mt-4 flex items-center gap-3 rounded-2xl bg-surface/60 p-3">
         <Avatar p={profile} size={38} />
@@ -103,7 +108,8 @@ function SideNav({ items, extra }: { items: NavItem[]; extra?: NavItem[] }) {
         </div>
         <button
           aria-label="Esci"
-          className="text-muted hover:text-danger"
+          title="Esci"
+          className="grid size-9 place-items-center rounded-lg text-muted hover:bg-white/5 hover:text-danger"
           onClick={async () => {
             await signOut()
             nav('/')
@@ -344,11 +350,13 @@ export function StaffLayout() {
   const extra: NavItem[] = [
     { to: '/staff/checkin', label: 'Check-in QR', icon: ScanLine },
     { to: '/staff/schede', label: 'Schede ed esercizi', icon: Dumbbell },
-    ...(isFront ? [{ to: '/staff/comunicazioni', label: 'Comunicazioni', icon: Menu }] : []),
+    ...(isFront ? [{ to: '/staff/comunicazioni', label: 'Comunicazioni', icon: Megaphone }] : []),
   ]
+  const more = staffItems.filter((it) => it.to === '/staff/altro')
+  const main = [...staffItems.filter((it) => it.to !== '/staff/altro'), ...extra]
   return (
     <div className="flex min-h-dvh">
-      <SideNav items={staffItems} extra={extra} />
+      <SideNav items={main} footer={more} />
       <div className="relative min-w-0 flex-1">
         <main className="safe-top relative z-10 mx-auto max-w-5xl px-4 pb-32 pt-4 md:px-8 md:pb-12 md:pt-8">
           <PageTransition>
