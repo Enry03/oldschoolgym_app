@@ -82,3 +82,7 @@ export function ageYears(birth?: string | null): number | null {
   if (now.getMonth() + 1 < m || (now.getMonth() + 1 === m && now.getDate() < d)) a--
   return Number.isFinite(a) && a >= 0 && a < 130 ? a : null
 }
+
+/** Link per inoltrare un annuncio su WhatsApp (chat, gruppo o Canale): sceglie l'utente a chi mandarlo. */
+export const whatsappShareUrl = (n: { id: string; title: string; body: string }) =>
+  'https://wa.me/?text=' + encodeURIComponent(`*${n.title}*\n\n${n.body}\n\n${window.location.origin}/app/news?id=${n.id}`)

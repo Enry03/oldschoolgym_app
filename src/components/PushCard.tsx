@@ -73,7 +73,7 @@ export function PushToggle() {
           <Toggle
             checked={state === 'on'}
             label="Notifiche sul telefono"
-            desc={state === 'denied' ? 'Bloccate: riattivale dalle impostazioni del telefono' : 'Promemoria lezioni, posti liberi, scadenze e messaggi'}
+            desc={state === 'denied' ? 'Bloccate: riattivale dalle impostazioni del telefono' : 'Avvisi della palestra, promemoria, scadenze e messaggi'}
             onChange={async (v) => {
               if (state === 'denied') return
               setBusy(true)
@@ -125,8 +125,8 @@ export function PushBanner() {
             <div className="relative flex items-center gap-3 rounded-xl border border-line/50 bg-surface p-3 pr-10">
               <BellRing className="size-[18px] shrink-0 text-gold" strokeWidth={1.75} />
               <div className="min-w-0 flex-1">
-                <div className="text-sm font-semibold">Non perderti nessuna lezione</div>
-                <div className="text-xs text-cream/70">Ricevi promemoria e posti liberi sul telefono.</div>
+                <div className="text-sm font-semibold">Non perderti nessun avviso</div>
+                <div className="text-xs text-cream/70">Chiusure, novità e promemoria direttamente sul telefono.</div>
               </div>
               <Button
                 size="sm"
