@@ -131,8 +131,10 @@ function FixedQr() {
     if (error) throw error
     return data as { code: string; created_at: string }
   })
-  const url = data ? `${window.location.origin}/app/entra?q=${data.code}` : ''
-  const host = window.location.host
+  // sempre il dominio della palestra (anche se la pagina è aperta da un altro indirizzo): è quello che il cliente controlla sul foglio
+  const site = import.meta.env.PROD ? 'https://oldschoolgympineto.it' : window.location.origin
+  const url = data ? `${site}/app/entra?q=${data.code}` : ''
+  const host = new URL(site).host
 
   function print() {
     const svg = svgBox.current?.innerHTML

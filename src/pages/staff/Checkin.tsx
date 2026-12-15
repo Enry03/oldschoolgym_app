@@ -51,7 +51,7 @@ export default function Checkin() {
     const start = new Date()
     start.setHours(0, 0, 0, 0)
     const [ci, vb] = await Promise.all([
-      supabase.from('checkins').select('*, profiles!checkins_user_id_fkey(first_name, last_name)').gte('checked_at', start.toISOString()).order('checked_at', { ascending: false }).limit(100),
+      supabase.from('checkins').select('*, profiles!checkins_user_id_fkey(first_name, last_name, avatar_url)').gte('checked_at', start.toISOString()).order('checked_at', { ascending: false }).limit(100),
       supabase.from('visit_bookings').select('id, start_time, note, status, profiles!visit_bookings_user_id_fkey(first_name, last_name)').eq('day', isoDate(new Date())).neq('status', 'cancelled').order('start_time'),
     ])
     return {

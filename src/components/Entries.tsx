@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { fmtDate } from '../lib/format'
 import { errMsg, supabase } from '../lib/supabase'
-import { Badge, Button, Input } from './ui'
+import { Avatar, Badge, Button, Input } from './ui'
 
 // Ingressi (checkins) visti dallo staff: segnare a mano, anche un altro giorno, e annullare.
 // Tutto passa dal database (staff_checkin / staff_cancel_checkin), che scrive anche la tessera.
@@ -16,7 +16,7 @@ export interface CheckinRow {
   method: 'staff' | 'kiosk' | 'qr'
   card_mark: { v: string[] } | null
   cancelled_at: string | null
-  profiles?: { first_name: string; last_name: string } | null
+  profiles?: { first_name: string; last_name: string; avatar_url?: string | null } | null
 }
 
 export interface CheckinResult {
@@ -94,6 +94,8 @@ export function CheckinList({ rows, onChanged, showName }: { rows: CheckinRow[];
     <div className="space-y-1.5">
       {rows.map((x) => (
         <div key={x.id} className="flex items-center gap-2 rounded-xl bg-surface/50 px-3 py-2 text-sm">
+          {/* con la foto lo staff riconosce chi è entrato davvero (account prestati) */}
+          {showName && <Avatar p={x.profiles} size={36} />}
           <div className="min-w-0 flex-1">
             <div className={x.cancelled_at ? 'text-muted line-through' : ''}>
               {showName && x.profiles && <b className="mr-1">{x.profiles.first_name} {x.profiles.last_name} ·</b>}

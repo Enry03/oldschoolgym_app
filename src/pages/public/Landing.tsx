@@ -15,7 +15,7 @@ const ease = [0.22, 1, 0.36, 1] as const
 const STEPS = [
   { i: UserPlus, t: 'Ti iscrivi', d: "Dall'app, in due minuti" },
   { i: ShieldCheck, t: 'Ti approviamo', d: 'Con certificato medico' },
-  { i: QrCode, t: 'Entri col QR', d: 'Inquadri il tablet' },
+  { i: QrCode, t: 'Entri col QR', d: "Inquadri quello all'ingresso" },
   { i: ClipboardList, t: 'La tua scheda', d: 'Fatta dal trainer, nel telefono' },
 ]
 
