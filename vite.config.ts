@@ -8,7 +8,9 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: 'autoUpdate',
+      // prompt: la nuova versione si attiva quando il cliente tocca "Aggiorna" (src/components/UpdateBanner.tsx)
+      registerType: 'prompt',
+      injectRegister: false,
       includeAssets: ['icons/*.png', 'push-sw.js'],
       manifest: {
         name: 'OldSchool Gym Pineto',
