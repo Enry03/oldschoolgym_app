@@ -201,14 +201,14 @@ export function SectionTitle({ children, action }: { children: ReactNode; action
 }
 
 /* ---------- Stat ---------- */
-export function Stat({ label, value, sub, tone = 'surface', onClick }: { label: string; value: ReactNode; sub?: ReactNode; tone?: 'surface' | 'gold' | 'navy' | 'cream'; icon?: ReactNode; onClick?: () => void }) {
+export function Stat({ label, value, sub, tone = 'surface', icon, onClick }: { label: string; value: ReactNode; sub?: ReactNode; tone?: 'surface' | 'gold' | 'navy' | 'cream'; icon?: ReactNode; onClick?: () => void }) {
   return (
     <m.button
       type="button"
       onClick={onClick}
       whileTap={onClick ? { scale: 0.97 } : undefined}
       className={clsx(
-        'relative overflow-hidden rounded-2xl p-4 text-left transition-transform',
+        'relative overflow-hidden rounded-[24px] p-4 text-left transition-transform',
         tone === 'surface' && 'card',
         tone === 'gold' && 'bg-gold text-ink',
         tone === 'navy' && 'bg-navy-bright text-white',
@@ -216,10 +216,9 @@ export function Stat({ label, value, sub, tone = 'surface', onClick }: { label: 
         !onClick && 'cursor-default',
       )}
     >
-      <div className="flex items-start justify-between gap-2">
-        <span className={clsx('text-xs font-medium', tone === 'surface' ? 'text-muted' : 'opacity-75')}>{label}</span>
-      </div>
-      <div className="num mt-2 text-[30px] leading-none">{value}</div>
+      {icon && <span className={clsx('mb-4 grid size-9 place-items-center rounded-full [&_svg]:size-[18px]', tone === 'surface' ? 'bg-gold/15 text-gold' : 'bg-ink/10')}>{icon}</span>}
+      <div className="num text-[32px] leading-none">{value}</div>
+      <div className={clsx('mt-2 text-[13px] font-medium', tone === 'surface' ? 'text-cream/90' : '')}>{label}</div>
       {sub && <div className={clsx('mt-1.5 text-xs', tone === 'surface' ? 'text-muted' : 'opacity-75')}>{sub}</div>}
     </m.button>
   )

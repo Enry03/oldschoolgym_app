@@ -1,6 +1,7 @@
 import { PushBanner } from '../../components/PushCard'
 import PendingSignups from '../../components/PendingSignups'
-import { AlertTriangle, Bell, CalendarClock, ChevronRight, ClipboardList, FileWarning, Ticket, UserX } from 'lucide-react'
+import { m } from 'motion/react'
+import { AlertTriangle, ArrowUpRight, Bell, CalendarClock, ChevronRight, ClipboardList, FileWarning, Ticket, UserPlus, UserX, Users, Wallet } from 'lucide-react'
 import { lazy, Suspense } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Avatar, Badge, Card, IconButton, SectionTitle, Skeleton, Stat } from '../../components/ui'
@@ -44,18 +45,23 @@ export default function StaffDashboard() {
   return (
     <div>
       <PushBanner />
-      <div className="mb-5 flex items-center gap-3">
-        <div className="min-w-0 flex-1">
-          {profile?.first_name && <div className="text-xs text-muted">{greeting()}</div>}
-          <h1 className="truncate text-lg font-semibold leading-tight">{profile?.first_name || greeting()}</h1>
-        </div>
-        <IconButton aria-label="Notifiche" badge={unread} onClick={() => nav('/staff/notifiche')}>
-          <Bell className="size-5" />
-        </IconButton>
-        <Link to={CLIENT_PREVIEW} className="rounded-xl bg-white/5 px-3 py-2 text-xs font-semibold text-muted hover:text-cream">
+      <div className="flex items-center justify-end gap-2">
+        <Link to={CLIENT_PREVIEW} className="glass rounded-full px-4 py-2.5 text-xs font-semibold text-cream/80 hover:text-cream">
           Vedi vista cliente
         </Link>
+        <IconButton aria-label="Notifiche" badge={unread} onClick={() => nav('/staff/notifiche')} className="glass !bg-transparent">
+          <Bell className="size-5" />
+        </IconButton>
       </div>
+      <h1 className="mb-6 mt-4 text-[34px] font-bold leading-[1.05] tracking-[-0.035em]">
+        {greeting()}
+        {profile?.first_name && (
+          <>
+            ,<br />
+            <span className="text-gold">{profile.first_name}</span>
+          </>
+        )}
+      </h1>
 
       {isAdmin && <PendingSignups />}
 
@@ -68,20 +74,32 @@ export default function StaffDashboard() {
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Stat tone="gold" label="In sala ora" value={d.in_gym_now} sub={`${d.checkins_today} ingressi oggi`} onClick={() => nav('/staff/checkin')} />
-            <Stat label="Iscritti attivi" value={d.active_members} sub={`su ${d.total_clients} clienti`} onClick={() => nav('/staff/clienti')} />
+            {/* La card grande: chi c'è in sala adesso */}
+            <m.button type="button" whileTap={{ scale: 0.98 }} onClick={() => nav('/staff/checkin')} className="col-span-2 rounded-[28px] bg-gold p-5 text-left text-ink md:col-span-2 md:row-span-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[13px] font-medium opacity-70">In sala ora</span>
+                <span className="grid size-10 place-items-center rounded-full bg-ink text-gold">
+                  <ArrowUpRight className="size-5" />
+                </span>
+              </div>
+              <div className="mt-3 flex items-end gap-2">
+                <span className="num text-[72px] leading-[0.85]">{d.in_gym_now}</span>
+                <span className="mb-1 text-sm font-medium opacity-70">{d.checkins_today} ingressi oggi</span>
+              </div>
+            </m.button>
+            <Stat icon={<Users />} label="Iscritti attivi" value={d.active_members} sub={`su ${d.total_clients} clienti`} onClick={() => nav('/staff/clienti')} />
             {isFront ? (
-              <Stat label="Incassi mese" value={euro(d.revenue_month_cents ?? 0)} sub={d.pending_payments_cents ? `${euro(d.pending_payments_cents)} da incassare` : 'Nessun sospeso'} onClick={() => nav('/staff/statistiche')} />
+              <Stat icon={<Wallet />} label="Incassi mese" value={euro(d.revenue_month_cents ?? 0)} sub={d.pending_payments_cents ? `${euro(d.pending_payments_cents)} da incassare` : 'Nessun sospeso'} onClick={() => nav('/staff/statistiche')} />
             ) : (
-              <Stat label="Lezioni oggi" value={d.today_sessions.length} />
+              <Stat icon={<CalendarClock />} label="Lezioni oggi" value={d.today_sessions.length} />
             )}
-            <Stat label="Richieste di prova" value={d.new_leads} sub="Dal sito" onClick={() => nav('/staff/lead')} />
+            <Stat icon={<UserPlus />} label="Richieste di prova" value={d.new_leads} sub="Dal sito" onClick={() => nav('/staff/lead')} />
+            <Stat icon={<CalendarClock />} label="Scadono in 7 giorni" value={d.expiring_7d} sub="abbonamenti" onClick={() => nav('/staff/clienti?filtro=scadenza')} />
           </div>
 
           {/* Da controllare: solo le voci che hanno qualcosa */}
           {(() => {
             const alerts = [
-              { n: d.expiring_7d, t: 'abbonamenti scadono entro 7 giorni', icon: CalendarClock, to: '/staff/clienti?filtro=scadenza' },
               { n: d.certs_expiring_30d, t: 'certificati scadono entro 30 giorni', icon: FileWarning, to: '/staff/clienti?filtro=certificato' },
               { n: d.at_risk, t: 'clienti non vengono da un po\'', icon: AlertTriangle, to: '/staff/statistiche' },
             ].filter((a) => a.n > 0)
