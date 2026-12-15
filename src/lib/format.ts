@@ -83,6 +83,16 @@ export function ageYears(birth?: string | null): number | null {
   return Number.isFinite(a) && a >= 0 && a < 130 ? a : null
 }
 
+/** Ingressi segnati e posti totali di una tessera a mano (rows: prima riga = titoli; boxes: ogni casella). */
+export function cardCount(c: { layout: 'rows' | 'boxes'; cells: string[][] }) {
+  if (c.layout === 'boxes') {
+    const all = c.cells.flat()
+    return { used: all.filter((x) => x.trim()).length, total: all.length }
+  }
+  const rows = c.cells.slice(1)
+  return { used: rows.filter((r) => r.some((x) => x.trim())).length, total: rows.length }
+}
+
 /** Link per inoltrare un annuncio su WhatsApp (chat, gruppo o Canale): sceglie l'utente a chi mandarlo. */
 export const whatsappShareUrl = (n: { id: string; title: string; body: string }) =>
   'https://wa.me/?text=' + encodeURIComponent(`*${n.title}*\n\n${n.body}\n\n${window.location.origin}/app/news?id=${n.id}`)
