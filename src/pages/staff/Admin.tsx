@@ -1,3 +1,4 @@
+import { format } from 'date-fns'
 import { m } from 'motion/react'
 import { BarChart3, ChevronRight, ClipboardList, Download, History, Megaphone, MessageCircle, Package, Phone, Plus, ScanLine, Settings, Share2, ShoppingBag, Tablet, Tag, Trash2, UserPlus, Users } from 'lucide-react'
 import { lazy, Suspense, useEffect, useState } from 'react'
@@ -155,7 +156,7 @@ export function Comms() {
       <Sheet open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? 'Modifica news' : 'Nuova news'} footer={
         <div className="flex gap-2">
           {edit?.id && (
-            <Button variant="danger" aria-label="Elimina" onClick={async () => { await supabase.from('announcements').delete().eq('id', edit.id!); setEdit(null); reload() }}>
+            <Button variant="danger" aria-label="Elimina" onClick={async () => { if (!confirm('Eliminare questa news?')) return; const { error } = await supabase.from('announcements').delete().eq('id', edit.id!); if (error) return toast.error(errMsg(error)); setEdit(null); reload() }}>
               <Trash2 className="size-4" />
             </Button>
           )}
@@ -636,13 +637,17 @@ export function ExportPage() {
   const [from, setFrom] = useState(isoDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1)))
   const [to, setTo] = useState(isoDate())
   const [busy, setBusy] = useState('')
+  // giorni e ore in ora italiana (il database salva in UTC: senza conversione un ingresso alle 12:20 risultava alle 11:20)
+  const start = () => new Date(`${from}T00:00:00`).toISOString()
+  const end = () => new Date(`${to}T23:59:59.999`).toISOString()
+  const day = (t: string) => format(new Date(t), 'yyyy-MM-dd')
   async function payments() {
     setBusy('p')
-    const { data } = await supabase.from('payments').select('*, profiles!payments_user_id_fkey(first_name, last_name, email)').eq('status', 'paid').gte('paid_at', from).lte('paid_at', `${to}T23:59:59`).order('paid_at')
+    const { data } = await supabase.from('payments').select('*, profiles!payments_user_id_fkey(first_name, last_name, email)').eq('status', 'paid').gte('paid_at', start()).lte('paid_at', end()).order('paid_at')
     setBusy('')
     const rows = ((data as unknown as { receipt_number: number; paid_at: string; description: string; amount_cents: number; method: string; customer_name: string | null; profiles: { first_name: string; last_name: string; email: string } | null }[]) ?? []).map((p) => ({
       Ricevuta: p.receipt_number,
-      Data: p.paid_at.slice(0, 10),
+      Data: day(p.paid_at),
       Cliente: p.profiles ? `${p.profiles.first_name} ${p.profiles.last_name}` : `${p.customer_name ?? 'Cliente'} (account eliminato)`,
       Email: p.profiles?.email,
       Descrizione: p.description,
@@ -654,17 +659,17 @@ export function ExportPage() {
   }
   async function sales() {
     setBusy('s')
-    const { data } = await supabase.from('sales').select('*').gte('created_at', from).lte('created_at', `${to}T23:59:59`).order('created_at')
+    const { data } = await supabase.from('sales').select('*').gte('created_at', start()).lte('created_at', end()).order('created_at')
     setBusy('')
-    const rows = ((data as { created_at: string; product_name: string; quantity: number; total_cents: number; method: string }[]) ?? []).map((s) => ({ Data: s.created_at.slice(0, 10), Prodotto: s.product_name, Quantità: s.quantity, Totale: (s.total_cents / 100).toFixed(2).replace('.', ','), Metodo: methodLabel[s.method] }))
+    const rows = ((data as { created_at: string; product_name: string; quantity: number; total_cents: number; method: string }[]) ?? []).map((s) => ({ Data: day(s.created_at), Prodotto: s.product_name, Quantità: s.quantity, Totale: (s.total_cents / 100).toFixed(2).replace('.', ','), Metodo: methodLabel[s.method] }))
     if (!rows.length) return toast.info('Nessuna vendita nel periodo')
     downloadCsv(`vendite-${from}_${to}.csv`, rows)
   }
   async function checkins() {
     setBusy('c')
-    const { data } = await supabase.from('checkins').select('checked_at, allowed, reason, profiles!checkins_user_id_fkey(first_name, last_name)').gte('checked_at', from).lte('checked_at', `${to}T23:59:59`).order('checked_at')
+    const { data } = await supabase.from('checkins').select('checked_at, allowed, reason, profiles!checkins_user_id_fkey(first_name, last_name)').gte('checked_at', start()).lte('checked_at', end()).order('checked_at')
     setBusy('')
-    const rows = ((data as unknown as { checked_at: string; allowed: boolean; reason: string | null; profiles: { first_name: string; last_name: string } }[]) ?? []).map((c) => ({ Data: c.checked_at.replace('T', ' ').slice(0, 16), Cliente: `${c.profiles?.first_name} ${c.profiles?.last_name}`, Esito: c.allowed ? 'OK' : c.reason }))
+    const rows = ((data as unknown as { checked_at: string; allowed: boolean; reason: string | null; profiles: { first_name: string; last_name: string } }[]) ?? []).map((c) => ({ Data: format(new Date(c.checked_at), 'yyyy-MM-dd HH:mm'), Cliente: `${c.profiles?.first_name} ${c.profiles?.last_name}`, Esito: c.allowed ? 'OK' : c.reason }))
     if (!rows.length) return toast.info('Nessun ingresso nel periodo')
     downloadCsv(`ingressi-${from}_${to}.csv`, rows)
   }
@@ -744,10 +749,10 @@ export function SettingsPage() {
       <Card className="mt-4 space-y-2">
         <div className="label text-gold">Orari di apertura</div>
         {f.opening_hours.map((h, i) => (
-          <div key={h.day} className="grid grid-cols-[90px_1fr_1fr_auto] items-center gap-2">
-            <span className="text-sm">{h.label}</span>
-            <Input type="time" value={h.open ?? ''} onChange={(e) => set('opening_hours', f.opening_hours.map((x, j) => (j === i ? { ...x, open: e.target.value || null } : x)))} className="!py-2" />
-            <Input type="time" value={h.close ?? ''} onChange={(e) => set('opening_hours', f.opening_hours.map((x, j) => (j === i ? { ...x, close: e.target.value || null } : x)))} className="!py-2" />
+          <div key={h.day} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 sm:grid-cols-[90px_minmax(0,1fr)_minmax(0,1fr)_auto]">
+            <span className="col-span-3 text-sm sm:col-span-1">{h.label}</span>
+            <Input type="time" value={h.open ?? ''} onChange={(e) => set('opening_hours', f.opening_hours.map((x, j) => (j === i ? { ...x, open: e.target.value || null } : x)))} className="min-w-0 !px-2 !py-2" />
+            <Input type="time" value={h.close ?? ''} onChange={(e) => set('opening_hours', f.opening_hours.map((x, j) => (j === i ? { ...x, close: e.target.value || null } : x)))} className="min-w-0 !px-2 !py-2" />
             <button className="text-xs text-muted" onClick={() => set('opening_hours', f.opening_hours.map((x, j) => (j === i ? { ...x, open: null, close: null } : x)))}>
               Chiuso
             </button>

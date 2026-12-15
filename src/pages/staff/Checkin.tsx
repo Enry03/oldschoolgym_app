@@ -88,8 +88,15 @@ export default function Checkin() {
     const s = q.trim()
     if (s.length < 2) return setFound([])
     const t = setTimeout(async () => {
-      const like = `%${s.replace(/[%_,()]/g, '')}%`
-      const { data } = await supabase.from('profiles').select('*').or(`first_name.ilike.${like},last_name.ilike.${like},phone.ilike.${like}`).limit(8)
+      // ogni parola deve comparire in nome, cognome o telefono: così "Mario Rossi" trova Mario Rossi
+      const words = s.replace(/[%_,()\\*."]/g, ' ').split(/\s+/).filter(Boolean).slice(0, 4)
+      if (!words.length) return setFound([])
+      let query = supabase.from('profiles').select('*')
+      for (const w of words) {
+        const like = `%${w}%`
+        query = query.or(`first_name.ilike.${like},last_name.ilike.${like},phone.ilike.${like}`)
+      }
+      const { data } = await query.limit(8)
       setFound((data as Profile[]) ?? [])
     }, 250)
     return () => clearTimeout(t)

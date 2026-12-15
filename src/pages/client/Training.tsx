@@ -191,6 +191,8 @@ function LogSheet({ item, onClose, logs, onSaved }: { item: WorkoutItem | null; 
     setSets(Array.from({ length: Math.max(item.sets, prev.length) }, (_, i) => ({ weight: prev[i]?.weight_kg?.toString() ?? '', reps: prev[i]?.reps?.toString() ?? item.reps.replace(/\D.*/, '') })))
     setNote(lastDay === today ? (prev.find((l) => l.note)?.note ?? '') : '')
   }, [item, logs, today])
+  // carico scritto dal trainer (es. "60 kg") come suggerimento nel campo kg
+  const loadHint = item?.load_note?.match(/\d+(?:[.,]\d+)?/)?.[0].concat(' kg')
   const history = item ? logs.filter((l) => l.plan_item_id === item.id) : []
   const byDay = history.reduce<Record<string, WorkoutLog[]>>((acc, l) => ((acc[l.performed_on] ??= []).push(l), acc), {})
   const sameName = (l: WorkoutLog) => item && l.exercise_name.trim().toLowerCase() === item.exercise_name.trim().toLowerCase()
@@ -252,8 +254,8 @@ function LogSheet({ item, onClose, logs, onSaved }: { item: WorkoutItem | null; 
             {sets.map((s, i) => (
               <m.div key={i} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0, transition: { delay: i * 0.04 } }} className="flex items-center gap-3">
                 <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-night font-display text-lg">{i + 1}</span>
-                <Input inputMode="decimal" placeholder="kg" value={s.weight} onChange={(e) => setSets(sets.map((x, j) => (j === i ? { ...x, weight: e.target.value } : x)))} />
-                <Input inputMode="numeric" placeholder="reps" value={s.reps} onChange={(e) => setSets(sets.map((x, j) => (j === i ? { ...x, reps: e.target.value } : x)))} />
+                <Input inputMode="decimal" aria-label={`Kg serie ${i + 1}`} placeholder={loadHint ?? 'kg'} value={s.weight} onChange={(e) => setSets(sets.map((x, j) => (j === i ? { ...x, weight: e.target.value } : x)))} />
+                <Input inputMode="numeric" aria-label={`Ripetizioni serie ${i + 1}`} placeholder="reps" value={s.reps} onChange={(e) => setSets(sets.map((x, j) => (j === i ? { ...x, reps: e.target.value } : x)))} />
               </m.div>
             ))}
             <button type="button" onClick={() => setSets([...sets, { weight: '', reps: '' }])} className="flex items-center gap-1 text-sm font-semibold text-gold">

@@ -49,7 +49,7 @@ export default function Profile() {
     if (file.size > 5 * 1024 * 1024) return toast.error('Immagine troppo grande (max 5 MB)')
     setUploading(true)
     const path = `${profile!.id}/avatar-${Date.now()}.${file.type.split('/')[1] ?? 'jpg'}`
-    const { error } = await supabase.storage.from('avatars').upload(path, file, { upsert: true, contentType: file.type })
+    const { error } = await supabase.storage.from('avatars').upload(path, file, { contentType: file.type })
     if (error) {
       setUploading(false)
       return toast.error(errMsg(error))

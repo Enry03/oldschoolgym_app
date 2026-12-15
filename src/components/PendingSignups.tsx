@@ -89,7 +89,7 @@ export default function PendingSignups() {
     try {
       const blob = await shrink(file)
       const path = `${p.id}/avatar-${Date.now()}.jpg`
-      const { error } = await supabase.storage.from('avatars').upload(path, blob, { contentType: 'image/jpeg', upsert: true })
+      const { error } = await supabase.storage.from('avatars').upload(path, blob, { contentType: 'image/jpeg' })
       if (error) throw error
       const { error: e2 } = await supabase.from('profiles').update({ avatar_url: path }).eq('id', p.id)
       if (e2) throw e2
