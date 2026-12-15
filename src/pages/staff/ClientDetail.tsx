@@ -1,21 +1,23 @@
 import { m } from 'motion/react'
-import { CalendarCheck, CheckCircle2, ClipboardList, FileHeart, PauseCircle, Plus, Receipt, StickyNote } from 'lucide-react'
-import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { CalendarCheck, CheckCircle2, ClipboardList, FileHeart, PauseCircle, Plus, Receipt, Send, StickyNote } from 'lucide-react'
+import { lazy, Suspense, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Avatar, Badge, Button, Card, Empty, Field, Input, Loading, PageHeader, SectionTitle, Segmented, Select, Sheet, Toggle } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
 import { bookingLabel, euro, fmtDate, fmtRelative, fullName, isoDate, methodLabel, roleLabel } from '../../lib/format'
 import { useAsync } from '../../lib/hooks'
 import { periodEnd } from '../../lib/plans'
-import { errMsg, signedUrl, supabase } from '../../lib/supabase'
+import { errMsg, signedUrl, SUPABASE_URL, supabase } from '../../lib/supabase'
 import type { Certificate, Membership, Payment, PaymentMethod, Plan, Profile, StaffMember, WorkoutLog, WorkoutPlan } from '../../lib/types'
 import { BadgesGrid, MeasureSheet, ProgressTab } from '../client/Training'
 import { statusBadge } from '../client/Membership'
 import { ContactButtons } from './Clients'
 import { PlanEditor } from './Workouts'
 
-type Tab = 'info' | 'abbonamento' | 'schede' | 'diario' | 'progressi' | 'presenze'
+const CardsTab = lazy(() => import('./CardsTab'))
+
+type Tab = 'info' | 'abbonamento' | 'tessere' | 'schede' | 'diario' | 'progressi' | 'presenze'
 
 export default function ClientDetail() {
   const { id } = useParams()
@@ -26,10 +28,6 @@ export default function ClientDetail() {
     if (error) throw error
     return data as Profile
   }, [id])
-  const { data: manual } = useAsync(async () => {
-    const { data } = await supabase.from('manual_clients').select('id').eq('profile_id', id!).maybeSingle()
-    return data as { id: string } | null
-  }, [id])
 
   if (loading) return <Loading rows={4} />
   if (!c) return <Empty title="Cliente non trovato" />
@@ -37,6 +35,7 @@ export default function ClientDetail() {
   const tabs: { value: Tab; label: string }[] = [
     { value: 'info', label: 'Scheda' },
     ...(isFront ? [{ value: 'abbonamento' as Tab, label: 'Abbonamento' }] : []),
+    ...(c.role === 'client' ? [{ value: 'tessere' as Tab, label: 'Tessere' }] : []),
     { value: 'schede', label: 'Allenamento' },
     { value: 'diario', label: 'Diario' },
     { value: 'progressi', label: 'Progressi' },
@@ -57,15 +56,16 @@ export default function ClientDetail() {
         <div className="mt-3">
           <ContactButtons c={c} />
         </div>
-        {manual && (
-          <Link to={`/staff/clienti-a-mano/${manual.id}`} className="mt-3 inline-flex items-center gap-1.5 text-sm text-gold">
-            <ClipboardList className="size-4" /> Tessere a mano
-          </Link>
-        )}
+        {c.offline && <OfflineBox c={c} canInvite={isFront} />}
       </m.div>
       <Segmented<Tab> value={tab} onChange={setTab} options={tabs} className="mb-5" />
       {tab === 'info' && <InfoTab c={c} onChanged={reload} isAdmin={isAdmin} isFront={isFront} />}
       {tab === 'abbonamento' && <MembershipTab c={c} />}
+      {tab === 'tessere' && (
+        <Suspense fallback={<Loading rows={2} />}>
+          <CardsTab userId={c.id} />
+        </Suspense>
+      )}
       {tab === 'schede' && <PlansTab c={c} />}
       {tab === 'diario' && <DiaryTab c={c} />}
       {tab === 'progressi' && <MeasuresTab c={c} />}
@@ -104,7 +104,7 @@ function ConsentHistory({ userId }: { userId: string }) {
 function InfoTab({ c, onChanged, isAdmin, isFront }: { c: Profile; onChanged: () => void; isAdmin: boolean; isFront: boolean }) {
   const { profile } = useAuth()
   const nav = useNavigate()
-  const [f, setF] = useState({ first_name: c.first_name, last_name: c.last_name, phone: c.phone ?? '', birth_date: c.birth_date ?? '', guardian_name: c.guardian_name ?? '', guardian_phone: c.guardian_phone ?? '', guardian_email: c.guardian_email ?? '', trainer_id: c.trainer_id ?? '', role: c.role, is_active: c.is_active })
+  const [f, setF] = useState({ first_name: c.first_name, last_name: c.last_name, phone: c.phone ?? '', birth_date: c.birth_date ?? '', guardian_name: c.guardian_name ?? '', guardian_phone: c.guardian_phone ?? '', guardian_email: c.guardian_email ?? '', email: c.email ?? '', trainer_id: c.trainer_id ?? '', role: c.role, is_active: c.is_active })
   const [busy, setBusy] = useState(false)
   const { data: trainers } = useAsync(async () => {
     const { data } = await supabase.rpc('get_staff')
@@ -120,13 +120,21 @@ function InfoTab({ c, onChanged, isAdmin, isFront }: { c: Profile; onChanged: ()
     setBusy(true)
     const patch: Record<string, unknown> = { first_name: f.first_name, last_name: f.last_name, phone: f.phone || null, birth_date: f.birth_date || null, guardian_name: f.guardian_name.trim() || null, guardian_phone: f.guardian_phone.trim() || null, guardian_email: f.guardian_email.trim() || null }
     if (isFront) patch.trainer_id = f.trainer_id || null
+    if (isFront && c.offline) {
+      const em = f.email.trim().toLowerCase()
+      if (em && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) {
+        setBusy(false)
+        return toast.error('Email non valida')
+      }
+      patch.email = em || null
+    }
     if (isAdmin) {
       patch.role = f.role
       patch.is_active = f.is_active
     }
     const { error } = await supabase.from('profiles').update(patch).eq('id', c.id)
     setBusy(false)
-    if (error) return toast.error(errMsg(error))
+    if (error) return toast.error(error.code === '23505' ? "C'è già un cliente senza app con questa email" : errMsg(error))
     toast.success('Salvato')
     onChanged()
   }
@@ -156,8 +164,8 @@ function InfoTab({ c, onChanged, isAdmin, isFront }: { c: Profile; onChanged: ()
             <Input type="date" value={f.birth_date} disabled={!isFront} onChange={(e) => setF({ ...f, birth_date: e.target.value })} />
           </Field>
         </div>
-        <Field label="Email">
-          <Input value={c.email ?? ''} disabled />
+        <Field label="Email" hint={c.offline ? "Serve per invitarlo all'app: quando entra ritrova tutto" : undefined}>
+          <Input type="email" value={c.offline ? f.email : (c.email ?? '')} disabled={!(c.offline && isFront)} maxLength={254} onChange={(e) => setF({ ...f, email: e.target.value })} />
         </Field>
         {c.role === 'client' && (isFront || c.guardian_name) && (
           <div className="grid grid-cols-3 gap-3">
@@ -204,7 +212,7 @@ function InfoTab({ c, onChanged, isAdmin, isFront }: { c: Profile; onChanged: ()
         )}
       </Card>
 
-      <div className="flex flex-wrap gap-2 text-xs">
+      {!c.offline && <div className="flex flex-wrap gap-2 text-xs">
         <Badge tone={c.consent_privacy ? 'green' : 'red'}>Privacy {c.consent_privacy ? `✓${c.privacy_version ? ` v${c.privacy_version}` : ''}` : '✗'}</Badge>
         <Badge tone={c.consent_marketing ? 'green' : 'gray'}>Marketing {c.consent_marketing ? '✓' : '✗'}</Badge>
         <Badge tone={c.consent_photos ? 'green' : 'gray'}>Foto {c.consent_photos ? '✓' : '✗'}</Badge>
@@ -216,9 +224,9 @@ function InfoTab({ c, onChanged, isAdmin, isFront }: { c: Profile; onChanged: ()
         )}
         {c.guardian_verified_at && <Badge tone="gold">Modulo genitore ✓ {fmtDate(c.guardian_verified_at, 'd/M/yy')}</Badge>}
         {c.referral_code && <Badge>Codice amico {c.referral_code}</Badge>}
-      </div>
+      </div>}
 
-      {isFront && c.role === 'client' && <ConsentHistory userId={c.id} />}
+      {isFront && c.role === 'client' && !c.offline && <ConsentHistory userId={c.id} />}
 
       {isFront && c.role === 'client' && <CertificatesBlock c={c} />}
 
@@ -788,6 +796,37 @@ function AttendanceTab({ c }: { c: Profile }) {
         ))}
         {data.checkins.length === 0 && <p className="text-sm text-muted">Nessun ingresso.</p>}
       </div>
+    </div>
+  )
+}
+
+/* ---------- CLIENTE SENZA APP ---------- */
+// Segnato dallo staff, senza accesso all'app. "Invita all'app" crea l'account (in attesa) e manda l'email:
+// approvandolo dalle iscrizioni, l'account si unisce a questa scheda e la persona ritrova tutto.
+function OfflineBox({ c, canInvite }: { c: Profile; canInvite: boolean }) {
+  const [busy, setBusy] = useState(false)
+  async function invite() {
+    if (!c.email) return toast.error("Scrivi prima la sua email nella scheda e salva")
+    setBusy(true)
+    const { data } = await supabase.auth.getSession()
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/admin-create-user`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${data.session?.access_token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: c.email, first_name: c.first_name, last_name: c.last_name, phone: c.phone ?? '', role: 'client', redirect_to: `${window.location.origin}/nuova-password` }),
+    })
+    const j = await res.json().catch(() => ({}))
+    setBusy(false)
+    if (!res.ok) return toast.error(/già un account/.test(j.error ?? '') ? 'Si è già iscritto: approvalo dalle iscrizioni da approvare in dashboard' : (j.error ?? "Errore nell'invio"))
+    toast.success("Invito inviato. Quando ha scelto la password, approvalo dalla dashboard: ritroverà tutti i suoi dati")
+  }
+  return (
+    <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-sm">
+      <Badge tone="gray">Senza app</Badge>
+      {canInvite && (
+        <Button size="sm" variant="ghost" loading={busy} icon={<Send className="size-4" />} onClick={invite}>
+          Invita all'app
+        </Button>
+      )}
     </div>
   )
 }

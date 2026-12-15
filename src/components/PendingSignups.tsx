@@ -6,7 +6,7 @@ import { useAuth } from '../context/AuthContext'
 import { ageYears, fmtDate, fullName } from '../lib/format'
 import { useAsync } from '../lib/hooks'
 import { errMsg, supabase } from '../lib/supabase'
-import type { ManualClient, Profile } from '../lib/types'
+import type { Profile } from '../lib/types'
 import { Avatar, Badge, Button, Field, Input, SectionTitle, Sheet } from './ui'
 
 // Riduce la foto (lato lungo 640px, JPEG) prima del caricamento: più leggera e senza dati EXIF/GPS
@@ -35,10 +35,10 @@ export default function PendingSignups() {
     if (error) throw error
     return (data as Profile[]) ?? []
   })
-  // clienti a mano con la stessa email (0021): all'approvazione si collegano e ritrovano i loro dati
-  const { data: manual } = useAsync(async () => {
-    const { data } = await supabase.from('manual_clients').select('id, first_name, last_name, email').is('profile_id', null).not('email', 'is', null)
-    return (data as Pick<ManualClient, 'id' | 'first_name' | 'last_name' | 'email'>[]) ?? []
+  // clienti senza app con la stessa email (0023): approvando, l'account si unisce alla loro scheda e ritrovano tutto
+  const { data: manual, reload: reloadManual } = useAsync(async () => {
+    const { data } = await supabase.from('profiles').select('id, first_name, last_name, email').eq('offline', true).not('email', 'is', null)
+    return (data as Pick<Profile, 'id' | 'first_name' | 'last_name' | 'email'>[]) ?? []
   })
   const matchOf = (p: Profile) => (p.email ? manual?.find((x) => x.email?.toLowerCase() === p.email!.toLowerCase()) : undefined)
   const [noLink, setNoLink] = useState<Set<string>>(new Set())
@@ -55,22 +55,31 @@ export default function PendingSignups() {
 
   async function review(p: Profile, approve: boolean, why?: string, guardian = false) {
     setBusy(p.id)
-    const { error } = await supabase.rpc('review_signup', { p_user: p.id, p_approve: approve, p_reason: why ?? null, p_guardian_ok: guardian })
-    setBusy(null)
-    if (error) return toast.error(errMsg(error))
     const mc = approve && !noLink.has(p.id) ? matchOf(p) : undefined
     if (mc) {
-      // l'admin ha appena riconosciuto la persona in reception: se l'email non è ancora confermata, vale la sua conferma
-      let r = await supabase.rpc('link_manual_client', { p_manual: mc.id, p_profile: p.id, p_force: false })
-      if (r.error && /non coincide|non è confermata/.test(r.error.message)) r = await supabase.rpc('link_manual_client', { p_manual: mc.id, p_profile: p.id, p_force: true })
-      if (r.error) toast.error(`Approvato, ma non collegato al cliente a mano: ${errMsg(r.error)}`)
+      // prima l'unione (porta anche la data di nascita, che serve all'approvazione).
+      // L'admin sta riconoscendo la persona: se l'email non è ancora confermata vale la sua conferma.
+      let r = await supabase.rpc('merge_offline_client', { p_offline: mc.id, p_account: p.id, p_force: false })
+      if (r.error && /non coincide|non è confermata/.test(r.error.message)) r = await supabase.rpc('merge_offline_client', { p_offline: mc.id, p_account: p.id, p_force: true })
+      if (r.error) {
+        setBusy(null)
+        return toast.error(`Non sono riuscito a unire i dati: ${errMsg(r.error)}`)
+      }
     }
-    toast.success(approve ? `${fullName(p)} approvato${mc ? ' e collegato ai suoi dati' : ''}` : 'Iscrizione rifiutata')
+    const { error } = await supabase.rpc('review_signup', { p_user: p.id, p_approve: approve, p_reason: why ?? null, p_guardian_ok: guardian })
+    setBusy(null)
+    if (error) {
+      reload()
+      reloadManual()
+      return toast.error(mc ? `Dati uniti, ma non ancora approvato: ${errMsg(error)}` : errMsg(error))
+    }
+    toast.success(approve ? `${fullName(p)} approvato${mc ? ': ritrova tutti i suoi dati' : ''}` : 'Iscrizione rifiutata')
     setRejecting(null)
     setApproving(null)
     setGuardianOk(false)
     setReason('')
     reload()
+    reloadManual()
   }
 
   async function uploadPhoto(file: File) {
@@ -184,7 +193,7 @@ export default function PendingSignups() {
                       }
                     />
                     <span>
-                      È già tra i clienti a mano come <strong>{fullName(matchOf(p)!)}</strong>: approvando, collego l'account e ritrova tessere, misure, certificato e note. Togli la spunta se non è la stessa persona.
+                      È già tra i clienti senza app come <strong>{fullName(matchOf(p)!)}</strong>: approvando, unisco l'account alla sua scheda e ritrova tessere, schede, misure, abbonamenti e presenze. Togli la spunta se non è la stessa persona.
                     </span>
                   </label>
                 )}
