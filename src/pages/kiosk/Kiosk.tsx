@@ -172,7 +172,7 @@ export default function Kiosk() {
           <ShieldAlert className="mx-auto size-16 text-gold" />
           <h1 className="mt-4 font-display text-4xl uppercase">Tablet non collegato</h1>
           <p className="mt-3 text-muted">
-            Dall'app, come amministratore: <b>Altro → Tablet ingresso → Collega un tablet</b>, poi apri il link su questo tablet.
+            Dall'app, come amministratore: <b>Altro → QR ingresso e tablet → Collega un tablet</b>, poi apri il link su questo tablet.
           </p>
           {unauthorized && (
             <button

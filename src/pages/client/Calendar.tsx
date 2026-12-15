@@ -10,6 +10,7 @@ import { bookingLabel, fmtDay, fmtTime } from '../../lib/format'
 import { useAsync } from '../../lib/hooks'
 import { errMsg, supabase } from '../../lib/supabase'
 import type { SessionRow } from '../../lib/types'
+import VisitPicker from './VisitPicker'
 
 type Filter = 'all' | 'course' | 'event' | 'mine'
 
@@ -64,7 +65,7 @@ export default function ClientCalendar() {
 
   return (
     <div>
-      <PageHeader title="Calendario" kicker="Corsi ed eventi" subtitle={filter !== 'mine' ? fmtDay(day) : 'Le tue prenotazioni'} />
+      <PageHeader title="Calendario" kicker="Sala, corsi ed eventi" subtitle={filter !== 'mine' ? fmtDay(day) : 'Le tue prenotazioni'} />
 
       {/* Giorni */}
       {filter !== 'mine' && (
@@ -101,6 +102,7 @@ export default function ClientCalendar() {
           {closure ? <span className="text-danger">Chiuso: {closure.reason}</span> : hours?.open ? `Sala aperta ${hours.open} – ${hours.close}` : 'Palestra chiusa'}
         </div>
       )}
+      {filter !== 'mine' && !closure && hours?.open && <VisitPicker day={day} />}
 
       <div className="mt-4 space-y-3">
         {loading ? (

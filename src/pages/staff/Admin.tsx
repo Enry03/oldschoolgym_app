@@ -18,7 +18,7 @@ export function More() {
   const { isFront, isAdmin } = useAuth()
   const items = [
     { to: '/staff/checkin', icon: ScanLine, label: 'Check-in QR', show: true },
-    { to: '/staff/tablet', icon: Tablet, label: 'Tablet ingresso (QR)', show: isAdmin },
+    { to: '/staff/tablet', icon: Tablet, label: 'QR ingresso e tablet', show: isAdmin },
     { to: '/staff/schede', icon: ClipboardList, label: 'Schede ed esercizi', show: true },
     { to: '/staff/messaggi', icon: MessageCircle, label: 'Messaggi', show: true },
     { to: '/staff/comunicazioni', icon: Megaphone, label: 'Comunicazioni e news', show: isFront },

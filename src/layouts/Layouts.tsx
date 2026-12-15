@@ -126,7 +126,7 @@ export function RequireAuth({ staff }: { staff?: boolean }) {
   const { session, profile, loading, isStaff, settings } = useAuth()
   const loc = useLocation()
   if (loading || (session && !profile)) return <Spinner />
-  if (!session) return <Navigate to="/accedi" replace state={{ from: loc.pathname }} />
+  if (!session) return <Navigate to="/accedi" replace state={{ from: loc.pathname + loc.search }} />
   if (staff && !isStaff) return <Navigate to="/app" replace />
   // Prima il regolamento (anche in attesa: chi è iscritto dalla reception lo accetta al primo accesso), poi l'approvazione
   if (profile && profile.role === 'client' && profile.approval_status !== 'rejected' && settings && (profile.rules_version !== settings.rules_version || profile.privacy_version !== settings.privacy_version || !profile.consent_health)) return <AcceptRules />

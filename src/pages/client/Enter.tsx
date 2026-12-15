@@ -1,21 +1,25 @@
 import { AnimatePresence, m } from 'motion/react'
 import { Camera, CheckCircle2, QrCode, ScanLine, XCircle } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Avatar, Button } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
 import { fmtDate } from '../../lib/format'
 import { errMsg, supabase } from '../../lib/supabase'
 
 interface Result {
-  status: 'ok' | 'duplicate' | 'denied' | 'used' | 'expired' | 'invalid' | 'rate_limited'
+  status: 'ok' | 'duplicate' | 'denied' | 'used' | 'expired' | 'invalid' | 'rate_limited' | 'closed'
   allowed: boolean
   reason: string | null
   name?: string
   plan?: string | null
   end_date?: string | null
   entries_left?: number | null
+  card_mark?: string[] | null
 }
+
+// QR fisso al muro: è un link a questa pagina, https://<sito>/app/entra?q=<32 caratteri esadecimali>
+const FIXED = /^https?:\/\/[^/]+\/app\/entra\?q=([0-9a-f]{32})$/
 
 // Esiti per cui conviene continuare a inquadrare (il tablet ha già un QR nuovo)
 const RETRY = new Set(['used', 'expired'])
@@ -37,12 +41,14 @@ export default function Enter() {
   }, [])
   useEffect(() => () => controls.current?.stop(), [])
 
+  const [params, setParams] = useSearchParams()
+
   const submit = useCallback(
-    async (code: string) => {
+    async (code: string, fixed = false) => {
       if (busy.current || tried.current.has(code)) return
       busy.current = true
       tried.current.add(code)
-      const { data, error } = await supabase.rpc('kiosk_checkin', { p_code: code })
+      const { data, error } = fixed ? await supabase.rpc('qr_checkin', { p_code: code }) : await supabase.rpc('kiosk_checkin', { p_code: code })
       busy.current = false
       if (error) {
         tried.current.delete(code)
@@ -61,6 +67,18 @@ export default function Enter() {
     [stop],
   )
 
+  // aperta dal QR al muro con la fotocamera del telefono: segna subito l'ingresso
+  const q = params.get('q')
+  useEffect(() => {
+    if (!q) return
+    setParams({}, { replace: true })  // un ricaricamento della pagina non riprova
+    if (/^[0-9a-f]{32}$/.test(q)) {
+      setHint("Segno l'ingresso…")
+      void submit(q, true)
+    }
+    else setHint('QR non valido: usa quello appeso in palestra')
+  }, [q, setParams, submit])
+
   async function start() {
     setResult(null)
     setHint(null)
@@ -72,10 +90,12 @@ export default function Enter() {
       controls.current = await reader.decodeFromConstraints({ audio: false, video: { facingMode: { ideal: 'environment' } } }, videoRef.current!, (res) => {
         const text = res?.getText()
         if (!text) return
+        const f = text.trim().match(FIXED)
         const m = text.trim().match(/^OSGK:([0-9a-f]{32})$/)
-        if (m) submit(m[1])
-        else if (text.startsWith('OSG:')) setHint('Questo è un QR personale: inquadra quello sul tablet all\'ingresso')
-        else setHint('QR non riconosciuto: inquadra quello sul tablet all\'ingresso')
+        if (f) submit(f[1], true)
+        else if (m) submit(m[1])
+        else if (text.startsWith('OSG:')) setHint('Questo è un QR personale: inquadra quello appeso all\'ingresso')
+        else setHint('QR non riconosciuto: inquadra quello appeso all\'ingresso della palestra')
       })
     } catch (e) {
       setOn(false)
@@ -87,7 +107,7 @@ export default function Enter() {
     <div className="flex min-h-[78dvh] flex-col items-center text-center">
       <div className="label mt-2 text-gold">Check-in</div>
       <h1 className="text-2xl font-semibold leading-none">Entra in palestra</h1>
-      <p className="mt-2 max-w-xs text-sm text-muted">Inquadra il QR sul tablet all'ingresso. Cambia ogni 30 secondi, quindi serve essere lì.</p>
+      <p className="mt-2 max-w-xs text-sm text-muted">Inquadra il QR appeso all'ingresso: l'ingresso si segna da solo sulla tua tessera, con data e ora.</p>
 
       <div className="relative mt-6 aspect-square w-full max-w-sm overflow-hidden rounded-3xl bg-night">
         <video ref={videoRef} className={`size-full object-cover ${on ? '' : 'hidden'}`} muted playsInline />
@@ -128,10 +148,12 @@ export default function Enter() {
                 {result.allowed && result.plan && (
                   <div className="mt-1 text-sm opacity-80">
                     {result.plan}
+                    {result.card_mark?.length ? ` · segnato ${result.card_mark.join(' ')}` : ''}
                     {result.end_date && ` · fino al ${fmtDate(result.end_date)}`}
                     {result.entries_left != null && ` · ${result.entries_left} ingressi rimasti`}
                   </div>
                 )}
+                {result.allowed && result.entries_left === 0 && <div className="mt-2 text-sm font-semibold">Era l'ultimo ingresso: chiedi la tessera nuova</div>}
               </div>
             </m.div>
           )}

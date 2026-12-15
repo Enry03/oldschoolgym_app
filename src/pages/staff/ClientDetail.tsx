@@ -12,6 +12,7 @@ import { errMsg, signedUrl, SUPABASE_URL, supabase } from '../../lib/supabase'
 import type { Certificate, Membership, Payment, PaymentMethod, Plan, Profile, StaffMember, WorkoutLog, WorkoutPlan } from '../../lib/types'
 import { BadgesGrid, MeasureSheet, ProgressTab } from '../client/Training'
 import { statusBadge } from '../client/Membership'
+import { CheckinList, StaffEntryButton, type CheckinRow } from '../../components/Entries'
 import { ContactButtons } from './Clients'
 import { PlanEditor } from './Workouts'
 
@@ -746,19 +747,22 @@ function DiaryTab({ c }: { c: Profile }) {
 }
 
 /* ---------- PRESENZE ---------- */
+const visitLabel: Record<string, string> = { booked: 'Prenotato', attended: 'Venuto', cancelled: 'Annullato' }
 function AttendanceTab({ c }: { c: Profile }) {
-  const { data, loading } = useAsync(async () => {
-    const [ci, bk] = await Promise.all([
+  const { data, loading, reload } = useAsync(async () => {
+    const [ci, bk, vb] = await Promise.all([
       supabase.from('checkins').select('*').eq('user_id', c.id).order('checked_at', { ascending: false }).limit(60),
       supabase.from('bookings').select('status, created_at, sessions(title, starts_at)').eq('user_id', c.id).order('created_at', { ascending: false }).limit(40),
+      supabase.from('visit_bookings').select('id, day, start_time, note, status').eq('user_id', c.id).gte('day', isoDate(new Date(Date.now() - 30 * 86400000))).order('day', { ascending: false }).limit(20),
     ])
     return {
-      checkins: (ci.data as { id: string; checked_at: string; allowed: boolean; reason: string | null }[]) ?? [],
+      checkins: (ci.data as CheckinRow[]) ?? [],
       bookings: (bk.data as unknown as { status: string; sessions: { title: string; starts_at: string } | null }[]) ?? [],
+      visits: (vb.data as { id: string; day: string; start_time: string; note: string | null; status: string }[]) ?? [],
     }
   }, [c.id])
-  if (loading || !data) return <Loading />
-  const month = data.checkins.filter((x) => x.allowed && new Date(x.checked_at) > new Date(Date.now() - 30 * 86400000)).length
+  if (!data) return <Loading />
+  const month = data.checkins.filter((x) => x.allowed && !x.cancelled_at && new Date(x.checked_at) > new Date(Date.now() - 30 * 86400000)).length
   return (
     <div>
       <div className="grid grid-cols-2 gap-3">
@@ -768,7 +772,7 @@ function AttendanceTab({ c }: { c: Profile }) {
         </div>
         <div className="card p-4">
           <div className="label">Ultimo ingresso</div>
-          <div className="mt-1 font-semibold">{data.checkins[0] ? fmtRelative(data.checkins[0].checked_at) : 'Mai'}</div>
+          <div className="mt-1 font-semibold">{data.checkins.find((x) => x.allowed) ? fmtRelative(data.checkins.find((x) => x.allowed)!.checked_at) : 'Mai'}</div>
         </div>
       </div>
       <SectionTitle>
@@ -786,16 +790,28 @@ function AttendanceTab({ c }: { c: Profile }) {
           </div>
         ))}
       </div>
-      <SectionTitle>Check-in</SectionTitle>
-      <div className="space-y-1.5">
-        {data.checkins.map((x) => (
-          <div key={x.id} className="flex items-center justify-between rounded-xl bg-surface/50 px-3 py-2 text-sm">
-            <span>{fmtDate(x.checked_at, 'EEE d MMM · HH:mm')}</span>
-            {x.allowed ? <Badge tone="green">OK</Badge> : <Badge tone="red">{x.reason}</Badge>}
+      {data.visits.length > 0 && (
+        <>
+          <SectionTitle>Fasce prenotate</SectionTitle>
+          <div className="space-y-1.5">
+            {data.visits.map((v) => (
+              <div key={v.id} className="flex items-center justify-between rounded-xl bg-surface/50 px-3 py-2 text-sm">
+                <span>
+                  {fmtDate(v.day, 'EEE d MMM')} · {v.start_time.slice(0, 5)}
+                  {v.note && <span className="text-muted"> · {v.note}</span>}
+                </span>
+                <Badge tone={v.status === 'attended' ? 'green' : v.status === 'cancelled' ? 'gray' : 'gold'}>{visitLabel[v.status] ?? v.status}</Badge>
+              </div>
+            ))}
           </div>
-        ))}
-        {data.checkins.length === 0 && <p className="text-sm text-muted">Nessun ingresso.</p>}
+        </>
+      )}
+      <SectionTitle>Ingressi</SectionTitle>
+      <div className="mb-3">
+        <StaffEntryButton userId={c.id} onDone={reload} />
       </div>
+      {loading && <p className="mb-2 text-xs text-muted">Aggiorno…</p>}
+      <CheckinList rows={data.checkins} onChanged={reload} />
     </div>
   )
 }
