@@ -95,6 +95,19 @@ select t.as_user('00000000-0000-0000-0000-0000000000c2');
 select public.qr_checkin('0123456789abcdef0123456789abcdef') from generate_series(1, 10);
 select t.ok((public.qr_checkin((select v from t.v where k = 'code')) ->> 'status') = 'rate_limited', 'dopo 10 errori in 10 minuti si blocca');
 
+\echo '===== SENZA BLOCCO CERTIFICATO (impostazione di produzione) ====='
+reset role;
+update public.gym_settings set block_without_certificate = false;
+set role authenticated;
+select t.as_user('00000000-0000-0000-0000-0000000000c3');
+insert into t.v values ('r4', public.qr_checkin((select v from t.v where k = 'code'))::text);
+select t.ok(((select v from t.v where k = 'r4')::jsonb ->> 'status') = 'ok' and ((select v from t.v where k = 'r4')::jsonb ->> 'reason') like 'Certificato%', 'senza blocco entra col QR, con l''avviso del certificato');
+select t.as_user('00000000-0000-0000-0000-0000000000a1');
+select public.staff_cancel_checkin((select id from public.checkins where user_id = '00000000-0000-0000-0000-0000000000c3' and method = 'qr' and allowed));
+reset role;
+update public.gym_settings set block_without_certificate = true;
+set role authenticated;
+
 \echo '===== STAFF: SEGNA A MANO, ANCHE NEL PASSATO ====='
 select t.as_user('00000000-0000-0000-0000-0000000000b1');
 select t.ok((public.staff_checkin('00000000-0000-0000-0000-0000000000c1', now() - interval '2 days') ->> 'allowed')::boolean, 'il trainer segna un ingresso di 2 giorni fa');

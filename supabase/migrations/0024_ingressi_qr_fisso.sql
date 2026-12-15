@@ -10,9 +10,14 @@
 --    attiva. Se non c'è una tessera usa l'abbonamento dell'app (a tempo o a ingressi).
 -- 3. Lo staff registra un ingresso anche con data e ora passate (per chi non usa l'app) e può annullarlo:
 --    la casella della tessera torna vuota (se nessuno l'ha cambiata nel frattempo).
+-- 0. Certificato e foto non più obbligatori (avviso allo staff al posto del blocco).
 -- 4. Prenotazione facoltativa: il cliente (o lo staff per lui) prenota una fascia di un'ora. Max una al giorno,
 --    fino a 14 giorni avanti, al massimo gym_settings.max_capacity persone nella stessa ora.
 -- Si può rieseguire.
+
+-- ===== 0. Decisione di Enrico (2026-12-15): iscrizione e ingresso anche senza certificato e senza foto =====
+-- Il certificato resta da consegnare: lo staff vede l'avviso su ogni ingresso. Gli interruttori restano in Admin → Impostazioni.
+update public.gym_settings set block_without_certificate = false, require_photo_for_approval = false where id = 1;
 
 -- ===== 1. QR fisso =====
 create table if not exists private.gym_qr (
@@ -192,6 +197,9 @@ begin
       ok := false; why := 'Certificato medico mancante, scaduto o non verificato';
     end if;
   end if;
+
+  -- senza blocco (scelta di Enrico): si entra lo stesso, lo staff vede l'avviso nell'elenco ingressi
+  if ok and not cert_ok and warn is null then warn := 'Certificato medico da consegnare o scaduto'; end if;
 
   -- già entrato: col QR una volta al giorno, per lo staff entro 3 ore dallo stesso orario
   if ok and exists (

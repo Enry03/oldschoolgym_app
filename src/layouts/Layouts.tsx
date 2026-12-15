@@ -261,7 +261,7 @@ function PendingApproval() {
               Ciao {profile?.first_name || 'campione'}, abbiamo ricevuto la tua richiesta. La palestra deve approvarla prima che tu possa usare l'app: prenotazioni, schede e ingresso si sbloccano subito dopo.
             </p>
             <p className="mt-2 text-sm text-muted">
-              Passa in reception con un documento: ti scattiamo la foto per l'ingresso e approviamo l'iscrizione.
+              Passa in reception con un documento e approviamo l'iscrizione.
               {profile?.guardian_name ? ' Porta con te un genitore per firmare il modulo di consenso.' : ''}
             </p>
           </>
