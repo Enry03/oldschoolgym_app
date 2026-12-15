@@ -5,7 +5,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Avatar, Badge, Button, Empty, Field, Input, Loading, PageHeader, PhotoPlaceholder, Sheet, Textarea } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
-import { fmtDate, fmtRelative, fmtTime, fullName, roleLabel } from '../../lib/format'
+import { fmtDate, fmtRelative, fmtTime, fullName, roleLabel, whatsappShareUrl } from '../../lib/format'
 import { useAsync, useNotifications } from '../../lib/hooks'
 import { errMsg, publicUrl, supabase } from '../../lib/supabase'
 import type { Announcement, Message, Profile, StaffMember } from '../../lib/types'
@@ -59,11 +59,20 @@ export function NotificationsPage() {
 
 /* ---------- News ---------- */
 export function NewsPage() {
+  const [params, setParams] = useSearchParams()
   const { data, loading } = useAsync(async () => {
-    const { data } = await supabase.from('announcements').select('*').order('is_pinned', { ascending: false }).order('published_at', { ascending: false }).limit(50)
+    const { data } = await supabase.from('announcements').select('*').order('is_urgent', { ascending: false }).order('is_pinned', { ascending: false }).order('published_at', { ascending: false }).limit(50)
     return (data as Announcement[]) ?? []
   })
   const [open, setOpen] = useState<Announcement | null>(null)
+  // dalla notifica: /app/news?id=... apre direttamente l'annuncio
+  const wanted = params.get('id')
+  useEffect(() => {
+    if (!wanted || !data) return
+    const n = data.find((x) => x.id === wanted)
+    if (n) setOpen(n)
+    setParams({}, { replace: true })
+  }, [wanted, data, setParams])
   return (
     <div>
       <PageHeader title="Bacheca" back kicker="News, eventi e chiusure" />
@@ -78,6 +87,7 @@ export function NewsPage() {
               {n.image_url ? <img src={publicUrl('media', n.image_url) ?? ''} alt="" className="aspect-[16/9] w-full object-cover" /> : <PhotoPlaceholder label={n.category} className="aspect-[16/9]" />}
               <div className="p-4">
                 <div className="flex items-center gap-2">
+                  {n.is_urgent && <Badge tone="red">Urgente</Badge>}
                   <Badge tone="gold">{n.category}</Badge>
                   {n.is_pinned && (
                     <Badge tone="blue">
@@ -99,6 +109,9 @@ export function NewsPage() {
             <h2 className="text-2xl font-semibold leading-tight">{open.title}</h2>
             <div className="mt-1 text-xs text-muted">{fmtDate(open.published_at, 'EEEE d MMMM yyyy')}</div>
             <p className="mt-4 whitespace-pre-line text-[15px] leading-relaxed text-cream/90">{open.body}</p>
+            <a href={whatsappShareUrl(open)} target="_blank" rel="noopener noreferrer" className="mt-6 inline-flex items-center gap-2 text-sm font-medium text-gold">
+              <Share2 className="size-4" /> Condividi su WhatsApp
+            </a>
           </article>
         )}
       </Sheet>

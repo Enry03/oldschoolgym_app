@@ -37,7 +37,7 @@ export default function ClientHome() {
   })
 
   const { data: news } = useAsync(async () => {
-    const { data } = await supabase.from('announcements').select('*').order('is_pinned', { ascending: false }).order('published_at', { ascending: false }).limit(3)
+    const { data } = await supabase.from('announcements').select('*').order('is_urgent', { ascending: false }).order('is_pinned', { ascending: false }).order('published_at', { ascending: false }).limit(5)
     return (data as Announcement[]) ?? []
   })
 
@@ -68,6 +68,20 @@ export default function ClientHome() {
           <Bell className="size-5" />
         </IconButton>
       </div>
+
+      {/* Avvisi urgenti della palestra (chiusure, guasti...) */}
+      {news
+        ?.filter((n) => n.is_urgent)
+        .map((n) => (
+          <Link key={n.id} to={`/app/news?id=${n.id}`} className="mb-3 flex items-start gap-3 rounded-xl border border-danger/40 bg-danger/10 p-3">
+            <AlertTriangle className="mt-0.5 size-[18px] shrink-0 text-danger" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold">{n.title}</span>
+              <span className="line-clamp-2 block text-xs text-cream/80">{n.body}</span>
+            </span>
+            <ChevronRight className="mt-0.5 size-4 shrink-0 text-danger" />
+          </Link>
+        ))}
 
       {/* Avvisi */}
       <PushBanner />
@@ -177,12 +191,12 @@ export default function ClientHome() {
       </div>
 
       {/* Bacheca */}
-      {news && news.length > 0 && (
+      {news && news.some((n) => !n.is_urgent) && (
         <>
           <SectionTitle action={<Link to="/app/news" className="text-xs font-medium text-gold">Tutte</Link>}>Bacheca</SectionTitle>
           <div className="card divide-y divide-line/50 p-0">
-            {news.map((n) => (
-              <Link key={n.id} to="/app/news" className="flex items-center gap-3 p-4">
+            {news.filter((n) => !n.is_urgent).slice(0, 3).map((n) => (
+              <Link key={n.id} to={`/app/news?id=${n.id}`} className="flex items-center gap-3 p-4">
                 <div className="min-w-0 flex-1">
                   <div className="text-xs text-muted">{n.category}</div>
                   <div className="truncate font-medium">{n.title}</div>

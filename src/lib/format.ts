@@ -92,3 +92,7 @@ export function cardCount(c: { layout: 'rows' | 'boxes'; cells: string[][] }) {
   const rows = c.cells.slice(1)
   return { used: rows.filter((r) => r.some((x) => x.trim())).length, total: rows.length }
 }
+
+/** Link per inoltrare un annuncio su WhatsApp (chat, gruppo o Canale): sceglie l'utente a chi mandarlo. */
+export const whatsappShareUrl = (n: { id: string; title: string; body: string }) =>
+  'https://wa.me/?text=' + encodeURIComponent(`*${n.title}*\n\n${n.body}\n\n${window.location.origin}/app/news?id=${n.id}`)
