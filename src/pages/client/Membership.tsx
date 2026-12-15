@@ -3,10 +3,10 @@ import { CreditCard, Printer, Receipt } from 'lucide-react'
 import { useState } from 'react'
 import { Badge, Card, Empty, Loading, PageHeader, SectionTitle, Sheet, Button, Logo } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
-import { daysUntil, euro, fmtDate, fullName, methodLabel } from '../../lib/format'
+import { cardCount, daysUntil, euro, fmtDate, fullName, methodLabel } from '../../lib/format'
 import { useAsync } from '../../lib/hooks'
 import { supabase } from '../../lib/supabase'
-import type { Membership, Payment, Plan } from '../../lib/types'
+import type { ManualCard, Membership, Payment, Plan } from '../../lib/types'
 
 export const statusBadge = (m: Membership) => {
   const left = daysUntil(m.end_date)
@@ -21,12 +21,13 @@ export default function MembershipPage() {
   const { profile } = useAuth()
   const [receipt, setReceipt] = useState<Payment | null>(null)
   const { data, loading } = useAsync(async () => {
-    const [m, p, pl] = await Promise.all([
+    const [m, p, pl, k] = await Promise.all([
       supabase.from('memberships').select('*').eq('user_id', profile!.id).order('start_date', { ascending: false }),
       supabase.from('payments').select('*').eq('user_id', profile!.id).order('created_at', { ascending: false }),
       supabase.from('plans').select('*').eq('is_active', true).order('sort'),
+      supabase.rpc('my_manual_cards'),
     ])
-    return { memberships: (m.data as Membership[]) ?? [], payments: (p.data as Payment[]) ?? [], plans: (pl.data as Plan[]) ?? [] }
+    return { memberships: (m.data as Membership[]) ?? [], payments: (p.data as Payment[]) ?? [], plans: (pl.data as Plan[]) ?? [], cards: (k.data as ManualCard[]) ?? [] }
   }, [profile?.id])
 
   if (loading || !data) return <Loading rows={4} />
@@ -86,6 +87,17 @@ export default function MembershipPage() {
               </div>
             ))}
         </Card>
+      )}
+
+      {data.cards.length > 0 && (
+        <>
+          <SectionTitle>Tessere ingressi</SectionTitle>
+          <div className="space-y-3">
+            {data.cards.map((k) => (
+              <CardView key={k.id} card={k} />
+            ))}
+          </div>
+        </>
       )}
 
       <SectionTitle>Pagamenti e ricevute</SectionTitle>
@@ -163,6 +175,41 @@ export default function MembershipPage() {
           </div>
         )}
       </Sheet>
+    </div>
+  )
+}
+
+/** Tessera ingressi segnata dallo staff (cliente a mano collegato all'account): solo lettura. */
+function CardView({ card }: { card: ManualCard }) {
+  const n = cardCount(card)
+  const boxes = card.layout === 'boxes'
+  const ncols = card.cells[0]?.length ?? 1
+  return (
+    <div className="card p-4">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <span className="min-w-0 flex-1 truncate font-semibold">{card.title}</span>
+        <Badge tone={card.paid ? 'green' : 'red'}>{card.paid ? 'Pagata' : 'Da pagare'}</Badge>
+        {card.completed && <Badge tone="blue">Conclusa</Badge>}
+      </div>
+      <div className="mb-3 text-sm">
+        Ingressi <strong className="text-gold">{n.used}</strong> / {n.total}
+        {card.paid && card.amount_cents != null && <span className="text-muted"> · {euro(card.amount_cents)}</span>}
+      </div>
+      <div className="overflow-x-auto rounded-xl border border-line">
+        <table className="w-full text-sm">
+          <tbody>
+            {card.cells.map((row, r) => (
+              <tr key={r} className={!boxes && r === 0 ? 'bg-white/5 text-xs text-muted' : 'border-t border-line'}>
+                {row.map((v, c) => (
+                  <td key={c} className={`px-2 py-1.5 ${boxes ? 'text-center' : ''} ${boxes && v.trim() ? 'text-gold' : ''}`} style={boxes ? { width: `${100 / ncols}%` } : undefined}>
+                    {v || (boxes ? <span className="text-muted/40">{r * ncols + c + 1}</span> : '')}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   )
 }
