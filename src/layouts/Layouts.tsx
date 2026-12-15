@@ -323,7 +323,7 @@ export function ClientLayout() {
   if (isStaff && !asked && !previewOn()) return <Navigate to="/staff" replace />
   return (
     <div className="relative mx-auto min-h-dvh max-w-lg">
-      <main className="safe-top relative z-10 px-4 pb-32 pt-4">
+      <main className="safe-top relative z-10 px-5 pb-36 pt-5">
         {isStaff && (
           <NavLink to="/staff" onClick={() => setPreview(false)} className="mb-3 flex items-center justify-center gap-2 rounded-full bg-gold/10 py-2 text-xs font-semibold text-gold">
             <LayoutDashboard className="size-3.5" /> Stai vedendo l'app come un cliente · Torna al pannello
@@ -360,7 +360,7 @@ export function StaffLayout() {
     <div className="flex min-h-dvh">
       <SideNav items={main} footer={more} />
       <div className="relative min-w-0 flex-1">
-        <main className="safe-top relative z-10 mx-auto max-w-5xl px-4 pb-32 pt-4 md:px-8 md:pb-12 md:pt-8">
+        <main className="safe-top relative z-10 mx-auto max-w-5xl px-5 pb-36 pt-5 md:px-8 md:pb-12 md:pt-8">
           <PageTransition>
             <Outlet />
           </PageTransition>

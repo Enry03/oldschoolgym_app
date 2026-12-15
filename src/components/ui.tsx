@@ -175,7 +175,7 @@ export function PhotoPlaceholder({ label = 'Foto in arrivo', className, tone = '
 export function PageHeader({ title, subtitle, back, right, kicker }: { title: string; subtitle?: string; back?: boolean | string; right?: ReactNode; kicker?: string }) {
   const nav = useNavigate()
   return (
-    <div className="mb-5 flex items-end gap-3">
+    <div className="mb-7 flex items-end gap-3">
       {back && (
         <IconButton aria-label="Indietro" onClick={() => (typeof back === 'string' ? nav(back) : nav(-1))} className="mb-0.5 shrink-0">
           <ChevronLeft className="size-5" />
@@ -193,7 +193,7 @@ export function PageHeader({ title, subtitle, back, right, kicker }: { title: st
 
 export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
-    <div className="mb-3 mt-8 flex items-center justify-between">
+    <div className="mb-4 mt-10 flex items-center justify-between">
       <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-cream">{children}</h2>
       {action}
     </div>
@@ -241,7 +241,7 @@ export function Segmented<T extends string>({ value, onChange, options, classNam
 /* ---------- Chips ---------- */
 export function Chips<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { value: T; label: string }[] }) {
   return (
-    <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+    <div className="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5 pb-1">
       {options.map((o) => (
         <button
           key={o.value}

@@ -90,7 +90,7 @@ export default function ClientHome() {
         </div>
       )}
 
-      <div className="mt-6 space-y-3 empty:hidden">
+      <div className="mt-8 space-y-3 empty:hidden">
         {/* Avvisi urgenti della palestra (chiusure, guasti...) */}
         {news
           ?.filter((n) => n.is_urgent)
@@ -117,11 +117,11 @@ export default function ClientHome() {
       </div>
 
       {/* Abbonamento: la card grande e gialla della pagina */}
-      <div className="mt-6">
+      <div className="mt-8">
         {mLoading ? (
           <Skeleton className="h-48 rounded-[28px]" />
         ) : (
-          <Link to="/app/abbonamento" className={`relative block overflow-hidden rounded-[28px] p-5 ${active ? 'bg-gold text-ink' : 'card text-cream'}`}>
+          <Link to="/app/abbonamento" className={`relative block overflow-hidden rounded-[28px] p-6 ${active ? 'bg-gold text-ink' : 'card text-cream'}`}>
             {active && <span aria-hidden className="pointer-events-none absolute -right-6 -top-10 h-40 w-40 rounded-full border-[18px] border-ink/[0.06]" />}
             <div className="relative flex items-start justify-between gap-4">
               <div className="min-w-0">
@@ -159,7 +159,7 @@ export default function ClientHome() {
       {/* Prossima lezione */}
       <SectionTitle action={<Link to="/app/calendario" className="text-sm font-medium text-gold">Calendario</Link>}>Prossime lezioni</SectionTitle>
       {next && next.length > 0 ? (
-        <div className="space-y-2">
+        <div className="space-y-3">
           {next.map((s) => (
             <Link key={s.id} to="/app/calendario" className="card flex items-center gap-4 p-4">
               <div className="grid size-16 shrink-0 place-items-center rounded-2xl bg-white/[0.06] text-center">
@@ -190,7 +190,7 @@ export default function ClientHome() {
 
       {/* Scorciatoie a griglia: la scheda è la più grande */}
       <SectionTitle>Per te</SectionTitle>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-4">
         <Link to="/app/allenamento" className="card relative row-span-2 flex min-h-[200px] flex-col justify-between overflow-hidden p-4">
           <Dumbbell aria-hidden className="pointer-events-none absolute -bottom-4 -right-4 size-32 rotate-[-20deg] text-white/[0.05]" strokeWidth={1.5} />
           <span className="grid size-11 place-items-center rounded-full bg-gold text-ink">
@@ -211,7 +211,7 @@ export default function ClientHome() {
           </Link>
         ))}
       </div>
-      <div className="mt-3 grid grid-cols-3 gap-3">
+      <div className="mt-4 grid grid-cols-3 gap-4">
         {[
           { to: '/app/news', icon: Newspaper, label: 'Bacheca' },
           { to: '/app/invita', icon: Gift, label: 'Invita' },
@@ -228,7 +228,7 @@ export default function ClientHome() {
       {others.length > 0 && (
         <>
           <SectionTitle action={<Link to="/app/news" className="text-sm font-medium text-gold">Tutte</Link>}>Bacheca</SectionTitle>
-          <div className="no-scrollbar -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1">
+          <div className="no-scrollbar -mx-5 flex snap-x snap-mandatory gap-4 overflow-x-auto px-5 pb-1">
             {others.slice(0, 5).map((n) => (
               <Link key={n.id} to={`/app/news?id=${n.id}`} className="card flex min-h-[132px] w-[78%] shrink-0 snap-start flex-col justify-between p-4">
                 <span className="self-start rounded-full bg-white/[0.08] px-2.5 py-1 text-xs font-medium text-cream/80">{n.category}</span>

@@ -53,7 +53,7 @@ export default function StaffDashboard() {
           <Bell className="size-5" />
         </IconButton>
       </div>
-      <h1 className="mb-6 mt-4 text-[34px] font-bold leading-[1.05] tracking-[-0.035em]">
+      <h1 className="mb-8 mt-5 text-[34px] font-bold leading-[1.05] tracking-[-0.035em]">
         {greeting()}
         {profile?.first_name && (
           <>
@@ -73,7 +73,7 @@ export default function StaffDashboard() {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
             {/* La card grande: chi c'è in sala adesso */}
             <m.button type="button" whileTap={{ scale: 0.98 }} onClick={() => nav('/staff/checkin')} className="col-span-2 rounded-[28px] bg-gold p-5 text-left text-ink md:col-span-2 md:row-span-2">
               <div className="flex items-center justify-between">
