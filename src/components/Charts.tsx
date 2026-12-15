@@ -41,7 +41,7 @@ export default function Charts({ kind, data, unit, height = 200, color = GOLD }:
             <XAxis dataKey="x" {...axis} />
             <YAxis {...axis} domain={['auto', 'auto']} />
             <Tooltip content={<Tip unit={unit} />} />
-            <Line type="monotone" dataKey="y" stroke={color} strokeWidth={3} dot={{ r: 4, fill: '#060E1C', stroke: color, strokeWidth: 2 }} activeDot={{ r: 6 }} animationDuration={1100} />
+            <Line type="monotone" dataKey="y" stroke={color} strokeWidth={3} dot={{ r: 4, fill: '#08090B', stroke: color, strokeWidth: 2 }} activeDot={{ r: 6 }} animationDuration={1100} />
           </LineChart>
         ) : (
           <AreaChart data={data} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>

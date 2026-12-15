@@ -22,6 +22,8 @@ export interface Profile {
   referred_by: string | null
   is_active: boolean
   approval_status: 'pending' | 'approved' | 'rejected'
+  /** cliente segnato dallo staff senza accesso all'app (0023) */
+  offline: boolean
   approved_at: string | null
   rejection_reason: string | null
   rules_version: number | null
@@ -339,29 +341,10 @@ export interface ProgressPhoto {
   url?: string | null
 }
 
-/** Cliente segnato a mano dallo staff (non ha un account dell'app). */
-export interface ManualClient {
-  id: string
-  first_name: string
-  last_name: string
-  phone: string | null
-  /** serve a collegarlo all'account quando la persona si iscrive dall'app (0021) */
-  email: string | null
-  birth_date: string | null
-  height_cm: number | null
-  weight_kg: number | null
-  notes: string | null
-  cert_ok: boolean
-  cert_expires_on: string | null
-  profile_id: string | null
-  created_at: string
-  updated_at: string
-}
-
 /** Tessera ingressi di un cliente a mano: griglia libera, pagata o no a prescindere da quando finisce. */
 export interface ManualCard {
   id: string
-  client_id: string
+  user_id: string
   title: string
   /** rows: ogni riga è un ingresso (prima riga = titoli); boxes: ogni casella è un ingresso */
   layout: 'rows' | 'boxes'

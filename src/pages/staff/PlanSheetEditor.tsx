@@ -473,7 +473,7 @@ function GridTitle({ name, others, onRename }: { name: string; others: string[];
       onChange={(e) => setV(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-      className="min-w-0 flex-1 rounded bg-transparent px-2 font-display text-xl uppercase leading-7 tracking-wide text-white outline-none focus:bg-white/10 focus:ring-2 focus:ring-[#F5C518]/60"
+      className="min-w-0 flex-1 rounded bg-transparent px-2 font-print text-xl uppercase leading-7 tracking-wide text-white outline-none focus:bg-white/10 focus:ring-2 focus:ring-[#F5C518]/60"
     />
   )
 }
