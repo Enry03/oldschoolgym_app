@@ -1,13 +1,13 @@
 import { m } from 'motion/react'
 import { Download, FileCheck2, Mail, MessageCircle, Phone, Plus, Search, UserPlus } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { Avatar, Badge, Button, Chips, Empty, Field, Input, Loading, PageHeader, Select, Sheet } from '../../components/ui'
+import { Avatar, Badge, Button, Chips, Empty, Field, Input, Loading, PageHeader, Select, Sheet, Textarea, Toggle } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
 import { daysUntil, downloadCsv, fmtDate, fullName, isoDate, roleLabel } from '../../lib/format'
 import { useAsync } from '../../lib/hooks'
-import { SUPABASE_URL, supabase } from '../../lib/supabase'
+import { errMsg, SUPABASE_URL, supabase } from '../../lib/supabase'
 import type { Certificate, Membership, Profile } from '../../lib/types'
 
 type Filter = 'tutti' | 'attivi' | 'scaduti' | 'scadenza' | 'certificato' | 'staff' | 'attesa'
@@ -79,6 +79,7 @@ export default function Clients() {
         Email: c.email,
         Telefono: c.phone,
         'Data di nascita': c.birth_date,
+        App: c.offline ? 'No' : 'Sì',
         Abbonamento: c.membership?.plan_name,
         Scadenza: c.membership?.end_date,
         'Certificato fino al': c.cert?.expires_on,
@@ -94,16 +95,16 @@ export default function Clients() {
         title="Clienti"
         kicker={`${list.length} ${filter === 'staff' ? 'membri dello staff' : 'clienti'}`}
         right={
-          isFront && (
-            <div className="flex gap-2">
+          <div className="flex gap-2">
+            {isFront && (
               <Button size="sm" variant="ghost" aria-label="Esporta CSV" onClick={exportCsv}>
                 <Download className="size-4" />
               </Button>
-              <Button size="sm" icon={<UserPlus className="size-4" />} onClick={() => setAdd(true)}>
-                Nuovo
-              </Button>
-            </div>
-          )
+            )}
+            <Button size="sm" icon={<UserPlus className="size-4" />} onClick={() => setAdd(true)}>
+              Nuovo
+            </Button>
+          </div>
         }
       />
       <div className="relative mb-3">
@@ -141,6 +142,7 @@ export default function Clients() {
                     <div className="truncate text-xs text-muted">{c.role !== 'client' ? roleLabel[c.role] : c.membership ? `${c.membership.plan_name}${c.membership.end_date ? ` · fino al ${fmtDate(c.membership.end_date, 'd/M')}` : ''}` : 'Nessun abbonamento'}</div>
                   </div>
                   <div className="flex flex-col items-end gap-1">
+                    {c.offline && <Badge tone="gray">Senza app</Badge>}
                     {c.approval_status === 'pending' && <Badge tone="gold">In attesa</Badge>}
                     {c.approval_status === 'rejected' && <Badge tone="red">Rifiutato</Badge>}
                     {c.role === 'client' && c.approval_status === 'approved' &&
@@ -162,47 +164,88 @@ export default function Clients() {
   )
 }
 
+// Nuovo cliente: di base "senza app" (segnato dallo staff, basta nome e cognome). Con l'invito invece
+// riceve subito l'email per scegliere la password e va approvato come chi si iscrive dall'app.
 function NewClientSheet({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ first_name: '', last_name: '', email: '', phone: '', role: 'client' })
+  const blank = { first_name: '', last_name: '', email: '', phone: '', birth_date: '', notes: '', role: 'client' }
+  const [f, setF] = useState(blank)
+  const [invite, setInvite] = useState(false)
   const [busy, setBusy] = useState(false)
-  const { isAdmin } = useAuth()
+  const { isAdmin, isFront } = useAuth()
+  const nav = useNavigate()
+  const set = (k: keyof typeof blank) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
+  const email = f.email.trim().toLowerCase()
+
   async function save() {
-    if (!f.first_name || !f.email) return toast.error('Nome ed email sono obbligatori')
+    if (!f.first_name.trim() || !f.last_name.trim()) return toast.error('Nome e cognome sono obbligatori')
+    if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return toast.error('Email non valida')
+    if (invite && !email) return toast.error("Per l'invito serve l'email")
     setBusy(true)
-    const { data } = await supabase.auth.getSession()
-    const res = await fetch(`${SUPABASE_URL}/functions/v1/admin-create-user`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${data.session?.access_token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...f, redirect_to: `${window.location.origin}/nuova-password` }),
+    if (invite) {
+      const { data } = await supabase.auth.getSession()
+      const res = await fetch(`${SUPABASE_URL}/functions/v1/admin-create-user`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${data.session?.access_token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ first_name: f.first_name.trim(), last_name: f.last_name.trim(), email, phone: f.phone.trim(), role: f.role, redirect_to: `${window.location.origin}/nuova-password` }),
+      })
+      const j = await res.json().catch(() => ({}))
+      setBusy(false)
+      if (!res.ok) return toast.error(j.error ?? 'Errore nella creazione')
+      toast.success("Invito inviato: riceverà un'email per la password. Approvalo dalla dashboard dopo foto, data di nascita e regolamento")
+      setF(blank)
+      onSaved()
+      return onClose()
+    }
+    const { data, error } = await supabase.rpc('create_offline_client', {
+      p_first_name: f.first_name.trim(),
+      p_last_name: f.last_name.trim(),
+      p_phone: f.phone.trim() || null,
+      p_email: email || null,
+      p_birth_date: f.birth_date || null,
+      p_notes: f.notes.trim() || null,
     })
-    const j = await res.json().catch(() => ({}))
     setBusy(false)
-    if (!res.ok) return toast.error(j.error ?? 'Errore nella creazione')
-    toast.success('Cliente creato: riceverà un\'email per la password. Approvalo dalla dashboard dopo foto, data di nascita e regolamento')
-    setF({ first_name: '', last_name: '', email: '', phone: '', role: 'client' })
-    onSaved()
+    if (error) return toast.error(errMsg(error))
+    toast.success('Cliente aggiunto')
+    setF(blank)
     onClose()
+    nav(`/staff/clienti/${data}`)
   }
+
   return (
-    <Sheet open={open} onClose={onClose} title="Nuovo iscritto" footer={<Button block size="lg" loading={busy} onClick={save}>Crea e invia invito</Button>}>
+    <Sheet open={open} onClose={onClose} title="Nuovo cliente" footer={<Button block size="lg" loading={busy} onClick={save}>{invite ? 'Crea e invia invito' : 'Aggiungi cliente'}</Button>}>
       <div className="space-y-3">
         <div className="grid grid-cols-2 gap-3">
           <Field label="Nome">
-            <Input value={f.first_name} onChange={(e) => setF({ ...f, first_name: e.target.value })} />
+            <Input value={f.first_name} maxLength={60} onChange={set('first_name')} />
           </Field>
           <Field label="Cognome">
-            <Input value={f.last_name} onChange={(e) => setF({ ...f, last_name: e.target.value })} />
+            <Input value={f.last_name} maxLength={60} onChange={set('last_name')} />
           </Field>
         </div>
-        <Field label="Email" hint="Riceverà un link per scegliere la password">
-          <Input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
+        <p className="text-xs text-muted">Il resto è facoltativo.</p>
+        <Field label="Email" hint={invite ? 'Riceverà un link per scegliere la password' : "Se poi entra nell'app con questa email, ritrova tutto"}>
+          <Input type="email" inputMode="email" autoComplete="off" value={f.email} maxLength={254} onChange={set('email')} />
         </Field>
-        <Field label="Telefono">
-          <Input type="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
-        </Field>
-        {isAdmin && (
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Telefono">
+            <Input type="tel" value={f.phone} maxLength={30} onChange={set('phone')} />
+          </Field>
+          {!invite && (
+            <Field label="Data di nascita">
+              <Input type="date" value={f.birth_date} onChange={set('birth_date')} />
+            </Field>
+          )}
+        </div>
+        {!invite && (
+          <Field label="Note">
+            <Textarea rows={2} maxLength={2000} value={f.notes} onChange={set('notes')} />
+          </Field>
+        )}
+        {isFront && <Toggle checked={invite} onChange={setInvite} label="Invia subito l'invito all'app" desc="Altrimenti resta un cliente senza app: lo inviti quando vuole" />}
+        {invite && isAdmin && (
           <Field label="Ruolo">
-            <Select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}>
+            <Select value={f.role} onChange={set('role')}>
               <option value="client">Cliente</option>
               <option value="trainer">Personal trainer</option>
               <option value="reception">Reception</option>
