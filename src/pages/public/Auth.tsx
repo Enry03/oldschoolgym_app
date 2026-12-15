@@ -169,7 +169,7 @@ export function Register() {
         <div className="card flex flex-col items-center gap-3 p-6 text-center">
           <Mail className="size-10 text-gold" />
           <p className="text-sm text-muted">
-            Apri l'email e tocca il link per confermare l'indirizzo. Controlla anche lo spam. Poi passa in reception con un documento{minor ? ' insieme a un genitore, che firmerà il modulo di consenso' : ''}: ti faremo la foto per l'ingresso e approveremo l'iscrizione.
+            Apri l'email e tocca il link per confermare l'indirizzo. Controlla anche lo spam. Poi passa in reception con un documento{minor ? ' insieme a un genitore, che firmerà il modulo di consenso' : ''}: approveremo l'iscrizione. Il certificato medico puoi portarlo anche dopo.
           </p>
           <Link to="/accedi" className="w-full">
             <Button block variant="outline">

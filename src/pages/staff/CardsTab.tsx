@@ -1,9 +1,10 @@
-import { Check, Minus, Plus, Trash2 } from 'lucide-react'
+import { Minus, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Badge, Button, Empty, Field, Input, Loading, SectionTitle, Segmented, Sheet, Textarea, Toggle } from '../../components/ui'
+import { StaffEntryButton } from '../../components/Entries'
 import { useAuth } from '../../context/AuthContext'
-import { cardCount, euro, fmtDate, isoDate } from '../../lib/format'
+import { cardCount, euro, isoDate } from '../../lib/format'
 import { useAsync } from '../../lib/hooks'
 import { errMsg, supabase } from '../../lib/supabase'
 import type { ManualCard } from '../../lib/types'
@@ -28,6 +29,12 @@ export default function CardsTab({ userId }: { userId: string }) {
     if (error) throw error
     return (data as ManualCard[]) ?? []
   }, [userId])
+  // gli ingressi col QR scrivono sulla tessera dal server: rileggo quando si torna su questa pagina
+  useEffect(() => {
+    const onShow = () => document.visibilityState === 'visible' && reload()
+    document.addEventListener('visibilitychange', onShow)
+    return () => document.removeEventListener('visibilitychange', onShow)
+  }, [reload])
 
   return (
     <div>
@@ -46,8 +53,14 @@ export default function CardsTab({ userId }: { userId: string }) {
         <Empty title="Nessuna tessera" text="Crea una tessera e scegli righe e colonne come preferisci." />
       ) : (
         <div className="space-y-4">
+          <div className="card p-4">
+            <p className="mb-3 text-sm text-muted">
+              L'ingresso si segna da solo quando il cliente inquadra il QR all'ingresso. Per chi non usa l'app segnalo qui: data e ora vanno nella prima casella libera della tessera aperta più recente.
+            </p>
+            <StaffEntryButton userId={userId} onDone={reload} />
+          </div>
           {data.map((k) => (
-            <CardEditor key={k.id} card={k} canDelete={isFront} onDeleted={reload} />
+            <CardEditor key={`${k.id}:${k.updated_at}`} card={k} canDelete={isFront} onDeleted={reload} />
           ))}
         </div>
       )}
@@ -146,15 +159,20 @@ function CardEditor({ card, canDelete, onDeleted }: { card: ManualCard; canDelet
   const ncols = d.cells[0]?.length ?? 1
 
   // salvataggio automatico poco dopo l'ultima modifica; se si esce dalla pagina prima, salva subito
-  const pending = useRef<Draft | null>(null)
+  const pending = useRef<Partial<Draft> | null>(null)
+  const saved = useRef<Draft>(d)
+  const changes = (x: Draft) => Object.fromEntries(Object.entries(x).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(saved.current[k as keyof Draft]))) as Partial<Draft>
   useEffect(() => {
     if (first.current) return void (first.current = false)
     setState('dirty')
-    pending.current = d
+    pending.current = changes(d)
     const t = setTimeout(async () => {
+      const diff = changes(d)
       pending.current = null
+      if (!Object.keys(diff).length) return setState('saved')
       setState('saving')
-      const { error } = await supabase.from('manual_cards').update(d).eq('id', card.id)
+      const { error } = await supabase.from('manual_cards').update(diff).eq('id', card.id)
+      if (!error) saved.current = d
       if (error) toast.error(errMsg(error))
       setState(error ? 'error' : 'saved')
     }, 700)
@@ -162,7 +180,7 @@ function CardEditor({ card, canDelete, onDeleted }: { card: ManualCard; canDelet
   }, [d, card.id])
   useEffect(
     () => () => {
-      if (pending.current) void supabase.from('manual_cards').update(pending.current).eq('id', card.id).then(({ error }) => error && toast.error(errMsg(error)))
+      if (pending.current && Object.keys(pending.current).length) void supabase.from('manual_cards').update(pending.current).eq('id', card.id).then(({ error }) => error && toast.error(errMsg(error)))
     },
     [card.id],
   )
@@ -191,25 +209,6 @@ function CardEditor({ card, canDelete, onDeleted }: { card: ManualCard; canDelet
     patch({ cells: d.cells.map((r) => r.slice(0, -1)) })
   }
 
-  /** Scrive la data di oggi nel primo posto libero (aggiunge una riga se la tabella è piena). */
-  function markToday() {
-    const today = fmtDate(new Date(), 'dd/MM/yy')
-    if (boxes) {
-      for (let r = 0; r < d.cells.length; r++) {
-        const c = d.cells[r].findIndex((x) => !x.trim())
-        if (c >= 0) return setCell(r, c, today)
-      }
-      return toast.error('Tessera piena: aggiungi una riga')
-    }
-    const dateCol = Math.max(0, d.cells[0].findIndex((h) => /data|giorno/i.test(h)))
-    const r = d.cells.findIndex((row, i) => i > 0 && !filled(row))
-    if (r > 0) return setCell(r, dateCol, today)
-    if (d.cells.length >= MAX.rows) return toast.error('Tessera piena')
-    const row = Array(ncols).fill('')
-    row[dateCol] = today
-    patch({ cells: [...d.cells, row] })
-  }
-
   function setPaid(v: boolean) {
     patch({ paid: v, paid_on: v ? (d.paid_on ?? isoDate()) : null })
   }
@@ -233,9 +232,6 @@ function CardEditor({ card, canDelete, onDeleted }: { card: ManualCard; canDelet
         <span className="text-sm">
           Ingressi <strong className="text-gold">{n.used}</strong> / {n.total}
         </span>
-        <Button size="sm" icon={<Check className="size-4" />} onClick={markToday}>
-          Segna ingresso oggi
-        </Button>
       </div>
 
       <div className="overflow-x-auto rounded-xl border border-line">

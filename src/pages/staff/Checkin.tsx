@@ -2,8 +2,10 @@ import { AnimatePresence, m } from 'motion/react'
 import { Camera, CameraOff, CheckCircle2, Search, XCircle } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { Avatar, Button, Input, PageHeader, SectionTitle } from '../../components/ui'
-import { fmtDate, fullName } from '../../lib/format'
+import { CheckinList, toastCheckin, type CheckinResult, type CheckinRow } from '../../components/Entries'
+import { Avatar, Badge, Button, Input, PageHeader, SectionTitle } from '../../components/ui'
+import { fmtDate, fullName, isoDate } from '../../lib/format'
+import { useAsync } from '../../lib/hooks'
 import { errMsg, supabase } from '../../lib/supabase'
 import type { Profile } from '../../lib/types'
 
@@ -45,6 +47,28 @@ export default function Checkin() {
   const [result, setResult] = useState<Result | null>(null)
   const [q, setQ] = useState('')
   const [found, setFound] = useState<Profile[]>([])
+  const today = useAsync(async () => {
+    const start = new Date()
+    start.setHours(0, 0, 0, 0)
+    const [ci, vb] = await Promise.all([
+      supabase.from('checkins').select('*, profiles!checkins_user_id_fkey(first_name, last_name, avatar_url)').gte('checked_at', start.toISOString()).order('checked_at', { ascending: false }).limit(100),
+      supabase.from('visit_bookings').select('id, start_time, note, status, profiles!visit_bookings_user_id_fkey(first_name, last_name)').eq('day', isoDate(new Date())).neq('status', 'cancelled').order('start_time'),
+    ])
+    return {
+      checkins: (ci.data as CheckinRow[]) ?? [],
+      visits: (vb.data as unknown as { id: string; start_time: string; note: string | null; status: string; profiles: { first_name: string; last_name: string } | null }[]) ?? [],
+    }
+  })
+  const reloadToday = today.reload
+
+  // ingresso dalla ricerca (anche clienti senza app): segna anche la tessera
+  async function manual(p: Profile) {
+    const { data, error } = await supabase.rpc('staff_checkin', { p_user: p.id })
+    if (error) return toast.error(errMsg(error))
+    toastCheckin(data as CheckinResult)
+    beep((data as CheckinResult).allowed)
+    reloadToday()
+  }
 
   const doCheckin = useCallback(async (token: string) => {
     if (busy.current) return
@@ -57,9 +81,10 @@ export default function Checkin() {
       setResult(r)
       beep(r.allowed)
       setTimeout(() => setResult(null), 4000)
+      reloadToday()
     }
     setTimeout(() => (busy.current = false), 2500)
-  }, [])
+  }, [reloadToday])
 
   async function start() {
     try {
@@ -104,7 +129,7 @@ export default function Checkin() {
 
   return (
     <div>
-      <PageHeader title="Check-in" kicker="Pass personale del cliente o ricerca manuale" />
+      <PageHeader title="Check-in" kicker="Ingressi di oggi, pass personale o ricerca" />
       <div className="relative mx-auto aspect-square max-w-sm overflow-hidden rounded-3xl bg-night">
         <video ref={videoRef} className={`size-full object-cover ${on ? '' : 'hidden'}`} muted playsInline />
         {!on && (
@@ -169,12 +194,33 @@ export default function Checkin() {
           <div key={p.id} className="card flex items-center gap-3 p-3">
             <Avatar p={p} size={40} />
             <div className="flex-1 font-semibold">{fullName(p)}</div>
-            <Button size="sm" onClick={() => doCheckin(p.qr_token)}>
+            <Button size="sm" onClick={() => manual(p)}>
               Registra ingresso
             </Button>
           </div>
         ))}
       </div>
+
+      <SectionTitle>Prenotati oggi</SectionTitle>
+      {today.data?.visits.length ? (
+        <div className="space-y-1.5">
+          {today.data.visits.map((v) => (
+            <div key={v.id} className="flex items-center gap-2 rounded-xl bg-surface/50 px-3 py-2 text-sm">
+              <b className="w-12 tabular-nums">{v.start_time.slice(0, 5)}</b>
+              <span className="min-w-0 flex-1 truncate">
+                {v.profiles ? `${v.profiles.first_name} ${v.profiles.last_name}` : '—'}
+                {v.note && <span className="text-muted"> · {v.note}</span>}
+              </span>
+              <Badge tone={v.status === 'attended' ? 'green' : 'gold'}>{v.status === 'attended' ? 'Entrato' : 'Atteso'}</Badge>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="text-sm text-muted">Nessuna fascia prenotata per oggi. La prenotazione è facoltativa: chi viene senza prenotare entra lo stesso.</p>
+      )}
+
+      <SectionTitle>Ingressi di oggi</SectionTitle>
+      <CheckinList rows={today.data?.checkins ?? []} onChanged={reloadToday} showName />
     </div>
   )
 }

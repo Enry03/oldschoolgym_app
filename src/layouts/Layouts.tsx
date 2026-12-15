@@ -127,7 +127,7 @@ export function RequireAuth({ staff }: { staff?: boolean }) {
   const { session, profile, loading, isStaff, settings } = useAuth()
   const loc = useLocation()
   if (loading || (session && !profile)) return <Spinner />
-  if (!session) return <Navigate to="/accedi" replace state={{ from: loc.pathname }} />
+  if (!session) return <Navigate to="/accedi" replace state={{ from: loc.pathname + loc.search }} />
   if (staff && !isStaff) return <Navigate to="/app" replace />
   // Prima il regolamento (anche in attesa: chi è iscritto dalla reception lo accetta al primo accesso), poi l'approvazione
   if (profile && profile.role === 'client' && profile.approval_status !== 'rejected' && settings && (profile.rules_version !== settings.rules_version || profile.privacy_version !== settings.privacy_version || !profile.consent_health)) return <AcceptRules />
@@ -261,7 +261,7 @@ function PendingApproval() {
               Ciao {profile?.first_name || 'campione'}, abbiamo ricevuto la tua richiesta. La palestra deve approvarla prima che tu possa usare l'app: prenotazioni, schede e ingresso si sbloccano subito dopo.
             </p>
             <p className="mt-2 text-sm text-muted">
-              Passa in reception con un documento: ti scattiamo la foto per l'ingresso e approviamo l'iscrizione.
+              Passa in reception con un documento e approviamo l'iscrizione.
               {profile?.guardian_name ? ' Porta con te un genitore per firmare il modulo di consenso.' : ''}
             </p>
           </>
