@@ -7,6 +7,7 @@ import { AuthProvider, useAuth } from './context/AuthContext'
 import { ClientLayout, RequireAuth, StaffLayout } from './layouts/Layouts'
 import { ForgotPassword, Login, Register, UpdatePassword } from './pages/public/Auth'
 import Landing from './pages/public/Landing'
+import { UpdateBanner } from './components/UpdateBanner'
 import { CookieBanner, CookiePolicy, Privacy, Rules } from './pages/public/Legal'
 
 const ClientHome = lazy(() => import('./pages/client/Home'))
@@ -117,6 +118,7 @@ export default function App() {
           </Routes>
         </Suspense>
         <CookieBanner />
+        <UpdateBanner />
         <Toaster
           position="top-center"
           toastOptions={{
