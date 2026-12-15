@@ -68,7 +68,7 @@ export default function ClientCalendar() {
 
       {/* Giorni */}
       {filter !== 'mine' && (
-        <div className="no-scrollbar -mx-4 mb-4 flex gap-2 overflow-x-auto px-4 pb-1">
+        <div className="no-scrollbar -mx-5 mb-4 flex gap-2 overflow-x-auto px-5 pb-1">
           {days.map((d) => {
             const active = isSameDay(d, day)
             const has = (data ?? []).some((s) => isSameDay(new Date(s.starts_at), d))

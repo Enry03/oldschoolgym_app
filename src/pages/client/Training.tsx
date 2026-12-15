@@ -94,7 +94,7 @@ function PlanTab() {
       </m.div>
 
       {days.length > 1 && (
-        <nav aria-label="Vai al giorno" className="no-scrollbar -mx-4 mt-4 flex gap-2 overflow-x-auto px-4">
+        <nav aria-label="Vai al giorno" className="no-scrollbar -mx-5 mt-4 flex gap-2 overflow-x-auto px-5">
           {days.map(([d], di) => (
             <button key={d} type="button" onClick={() => document.getElementById(dayId(di))?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })} className="shrink-0 rounded-lg bg-surface px-3 py-1.5 text-sm font-medium text-cream/80 hover:text-gold">
               {d}

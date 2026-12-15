@@ -45,24 +45,25 @@ function BottomNav({ items, center }: { items: NavItem[]; center: { to: string; 
   const right = items.slice(2)
   const C = center.icon
   const Item = ({ it }: { it: NavItem }) => (
-    <NavLink to={it.to} end={it.end} className="relative flex flex-1 flex-col items-center gap-1 py-2">
+    <NavLink to={it.to} end={it.end} className="relative flex flex-1 flex-col items-center gap-0.5 rounded-full py-2">
       {({ isActive }) => (
         <>
-          {isActive && <m.span layoutId="nav-pill" className="absolute top-0 h-1 w-8 rounded-full bg-gold" transition={{ type: 'spring', stiffness: 500, damping: 35 }} />}
-          <it.icon className={clsx('size-[22px] transition-colors', isActive ? 'text-gold' : 'text-muted')} strokeWidth={2} />
-          <span className={clsx('text-[11px] font-medium transition-colors', isActive ? 'text-cream' : 'text-muted')}>{it.label}</span>
+          {isActive && <m.span layoutId="nav-pill" className="absolute inset-x-1 inset-y-0.5 rounded-full bg-white/[0.08]" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
+          <it.icon className={clsx('relative size-[22px] transition-colors', isActive ? 'text-gold' : 'text-muted')} strokeWidth={isActive ? 2.2 : 1.8} />
+          <span className={clsx('relative text-[10.5px] font-medium transition-colors', isActive ? 'text-cream' : 'text-muted')}>{it.label}</span>
         </>
       )}
     </NavLink>
   )
+  // Barra a capsula di vetro che galleggia sopra il contenuto, come nelle app iOS recenti
   return (
-    <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line/50 bg-ink md:hidden">
-      <div className="mx-auto flex max-w-lg items-end px-2">
+    <nav className="safe-bottom pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3 md:hidden">
+      <div className="glass pointer-events-auto mx-auto flex max-w-lg items-center rounded-full p-1.5">
         {left.map((it) => (
           <Item key={it.to} it={it} />
         ))}
         <div className="flex flex-1 justify-center">
-          <NavLink to={center.to} aria-label={center.label} className="-mt-5 grid size-14 place-items-center rounded-full bg-gold text-ink ring-4 ring-ink transition-transform active:scale-95">
+          <NavLink to={center.to} aria-label={center.label} className="grid size-[52px] place-items-center rounded-full bg-gold text-ink shadow-[0_6px_20px_-6px_rgb(245_197_24/0.55)] transition-transform active:scale-95">
             <C className="size-6" strokeWidth={2.2} />
           </NavLink>
         </div>
@@ -80,13 +81,13 @@ function SideNav({ items, footer }: { items: NavItem[]; footer: NavItem[] }) {
   const { profile, signOut } = useAuth()
   const nav = useNavigate()
   const link = (it: NavItem) => (
-    <NavLink key={it.to} to={it.to} end={it.end} className={({ isActive }) => clsx('flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors', isActive ? 'bg-white/8 text-gold' : 'text-cream/75 hover:bg-white/5')}>
+    <NavLink key={it.to} to={it.to} end={it.end} className={({ isActive }) => clsx('flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors', isActive ? 'bg-white/[0.08] text-cream [&>svg]:text-gold' : 'text-cream/70 hover:bg-white/[0.04]')}>
       <it.icon className="size-[18px]" />
       {it.label}
     </NavLink>
   )
   return (
-    <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-line/50 bg-night/60 p-5 md:flex">
+    <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-white/[0.06] bg-night p-5 md:flex">
       <div className="mb-8 flex items-center gap-3">
         <Logo size={52} />
         <div>
@@ -97,10 +98,10 @@ function SideNav({ items, footer }: { items: NavItem[]; footer: NavItem[] }) {
       <nav aria-label="Menu principale" className="flex-1 space-y-1 overflow-y-auto">
         {items.map(link)}
       </nav>
-      <nav aria-label="Altre sezioni" className="mt-4 space-y-1 border-t border-line/50 pt-4">
+      <nav aria-label="Altre sezioni" className="mt-4 space-y-1 border-t border-white/[0.06] pt-4">
         {footer.map(link)}
       </nav>
-      <div className="mt-4 flex items-center gap-3 rounded-2xl bg-surface/60 p-3">
+      <div className="mt-4 flex items-center gap-3 rounded-2xl bg-white/[0.04] p-3">
         <Avatar p={profile} size={38} />
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-semibold">{fullName(profile)}</div>
@@ -206,11 +207,11 @@ function AcceptRules() {
             </span>
           </label>
         </div>
-        <button disabled={busy} className="mt-5 w-full rounded-xl bg-gold px-4 py-3 font-semibold text-ink active:scale-95 disabled:opacity-60" onClick={accept}>
+        <button disabled={busy} className="mt-5 w-full rounded-full bg-gold px-4 py-3 font-semibold text-ink active:scale-95 disabled:opacity-60" onClick={accept}>
           {busy ? 'Salvataggio…' : 'Accetto e continuo'}
         </button>
         <button
-          className="mt-2 w-full rounded-xl px-4 py-3 text-sm font-semibold text-muted hover:text-cream"
+          className="mt-2 w-full rounded-full px-4 py-3 text-sm font-semibold text-muted hover:text-cream"
           onClick={async () => {
             await signOut()
             nav('/')
@@ -267,7 +268,7 @@ function PendingApproval() {
         )}
         <div className="mt-6 flex flex-col gap-2">
           {!rejected && (
-            <button className="flex items-center justify-center gap-2 rounded-xl bg-gold px-4 py-3 font-semibold text-ink active:scale-95" onClick={() => void refreshProfile()}>
+            <button className="flex items-center justify-center gap-2 rounded-full bg-gold px-4 py-3 font-semibold text-ink active:scale-95" onClick={() => void refreshProfile()}>
               <RefreshCw className="size-4" /> Controlla di nuovo
             </button>
           )}
@@ -322,9 +323,9 @@ export function ClientLayout() {
   if (isStaff && !asked && !previewOn()) return <Navigate to="/staff" replace />
   return (
     <div className="relative mx-auto min-h-dvh max-w-lg">
-      <main className="safe-top relative z-10 px-4 pb-32 pt-4">
+      <main className="safe-top relative z-10 px-5 pb-36 pt-5">
         {isStaff && (
-          <NavLink to="/staff" onClick={() => setPreview(false)} className="mb-3 flex items-center justify-center gap-2 rounded-xl bg-gold/10 py-2 text-xs font-semibold text-gold">
+          <NavLink to="/staff" onClick={() => setPreview(false)} className="mb-3 flex items-center justify-center gap-2 rounded-full bg-gold/10 py-2 text-xs font-semibold text-gold">
             <LayoutDashboard className="size-3.5" /> Stai vedendo l'app come un cliente · Torna al pannello
           </NavLink>
         )}
@@ -359,7 +360,7 @@ export function StaffLayout() {
     <div className="flex min-h-dvh">
       <SideNav items={main} footer={more} />
       <div className="relative min-w-0 flex-1">
-        <main className="safe-top relative z-10 mx-auto max-w-5xl px-4 pb-32 pt-4 md:px-8 md:pb-12 md:pt-8">
+        <main className="safe-top relative z-10 mx-auto max-w-5xl px-5 pb-36 pt-5 md:px-8 md:pb-12 md:pt-8">
           <PageTransition>
             <Outlet />
           </PageTransition>
