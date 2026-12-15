@@ -108,7 +108,7 @@ export default function ClientHome() {
             ) : (
               active &&
               left !== null && (
-                <Ring value={left / total} size={72} stroke={7} color="#060E1C">
+                <Ring value={left / total} size={72} stroke={7} color="#08090B">
                   <div className="text-center">
                     <div className="font-display text-2xl leading-none tabular-nums">{left}</div>
                     <div className="text-[10px] font-medium">giorni</div>
