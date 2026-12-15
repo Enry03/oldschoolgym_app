@@ -13,8 +13,8 @@ function proxy(req, res, port, path, body) {
   r.on('error', (e) => { res.writeHead(502, cors); res.end(String(e)) })
   if (body) r.end(body); else req.pipe(r)
 }
-async function rest(method, path, auth, body, profile = 'storage') {
-  const r = await fetch('http://127.0.0.1:3000' + path, { method, headers: { authorization: auth, 'content-type': 'application/json', 'accept-profile': profile, 'content-profile': profile, prefer: 'return=representation' }, body: body ? JSON.stringify(body) : undefined })
+async function rest(method, path, auth, body, profile = 'storage', prefer = 'return=representation') {
+  const r = await fetch('http://127.0.0.1:3000' + path, { method, headers: { authorization: auth, 'content-type': 'application/json', 'accept-profile': profile, 'content-profile': profile, prefer }, body: body ? JSON.stringify(body) : undefined })
   return { status: r.status, json: await r.json().catch(() => null) }
 }
 const readBody = (req) => new Promise((ok) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => ok(Buffer.concat(c))) })
@@ -50,10 +50,11 @@ http.createServer(async (req, res) => {
         const fd = await new Response(buf, { headers: { 'content-type': type } }).formData()
         for (const [, v] of fd) if (typeof v !== 'string') { type = v.type || 'image/png'; buf = Buffer.from(await v.arrayBuffer()) }
       }
-      const q = await rest('POST', '/objects', auth, { bucket_id: m[1], name: m[2] })
+      const up = req.headers['x-upsert'] === 'true'
+      const q = await rest('POST', '/objects', auth, { bucket_id: m[1], name: m[2] }, 'storage', up ? 'return=representation' : 'return=minimal')
       if (q.status >= 300) return send(400, { statusCode: '403', error: 'Unauthorized', message: 'new row violates row-level security policy' })
       files.set(`${m[1]}/${m[2]}`, { type, buf })
-      return send(200, { Key: `${m[1]}/${m[2]}`, Id: q.json[0].id })
+      return send(200, { Key: `${m[1]}/${m[2]}`, Id: q.json?.[0]?.id ?? null })
     }
     if (req.method === 'DELETE' && (m = p.match(/^\/object\/([^/]+)$/))) {
       const { prefixes } = JSON.parse((await readBody(req)).toString() || '{}')

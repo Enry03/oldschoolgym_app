@@ -74,6 +74,17 @@ export function SheetGrids({
     return () => ro.disconnect()
   }, [])
 
+  // spazio in fondo alla pagina per la barra righe/colonne (fissa in basso): senza, copre "Salva scheda".
+  // Resta finché l'editor è aperto: toglierlo quando la barra si chiude sposterebbe il tasto mentre lo tocchi.
+  useEffect(() => {
+    const b = document.body
+    const prev = b.style.paddingBottom
+    b.style.paddingBottom = '10rem'
+    return () => {
+      b.style.paddingBottom = prev
+    }
+  }, [])
+
   function move(i: number, dir: -1 | 1) {
     const j = i + dir
     if (j < 0 || j >= grids.length) return

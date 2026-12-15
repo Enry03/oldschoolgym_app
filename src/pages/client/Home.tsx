@@ -3,7 +3,7 @@ import { AlertTriangle, Bell, CalendarPlus, ChevronRight, Dumbbell, Gift, LineCh
 import { Link, useNavigate } from 'react-router-dom'
 import { Avatar, Badge, IconButton, Ring, SectionTitle, Skeleton } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
-import { daysUntil, fmtDate, fmtTime, greeting } from '../../lib/format'
+import { daysUntil, fmtDate, fmtTime, greeting, isoDate } from '../../lib/format'
 import { useAsync, useNotifications } from '../../lib/hooks'
 import { supabase } from '../../lib/supabase'
 import type { Announcement, Certificate, Membership, SessionRow } from '../../lib/types'
@@ -13,7 +13,7 @@ export function useMyMembership(uid?: string) {
     if (!uid) return null
     const { data } = await supabase.from('memberships').select('*').eq('user_id', uid).order('end_date', { ascending: false, nullsFirst: true }).limit(5)
     const list = (data as Membership[]) ?? []
-    const today = new Date().toISOString().slice(0, 10)
+    const today = isoDate()
     return list.find((m) => m.status === 'active' && (!m.end_date || m.end_date >= today)) ?? list[0] ?? null
   }, [uid])
 }

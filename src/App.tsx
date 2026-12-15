@@ -3,7 +3,7 @@ import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { Toaster } from 'sonner'
 import { Spinner } from './components/ui'
-import { AuthProvider } from './context/AuthContext'
+import { AuthProvider, useAuth } from './context/AuthContext'
 import { ClientLayout, RequireAuth, StaffLayout } from './layouts/Layouts'
 import { ForgotPassword, Login, Register, UpdatePassword } from './pages/public/Auth'
 import Landing from './pages/public/Landing'
@@ -44,6 +44,13 @@ const ShopPage = admin('ShopPage')
 const ExportPage = admin('ExportPage')
 const SettingsPage = admin('SettingsPage')
 const AuditPage = admin('AuditPage')
+
+// pagine che il menu mostra solo ad admin o reception: aperte da link diretto rimandano alla dashboard
+// (le regole del database bloccano comunque le modifiche, ma la pagina direbbe "salvato" senza salvare)
+function Only({ admin, children }: { admin?: boolean; children: React.ReactNode }) {
+  const { isAdmin, isFront } = useAuth()
+  return (admin ? isAdmin : isFront) ? children : <Navigate to="/staff" replace />
+}
 
 const loadMotion = () => import('./lib/motion-features').then((r) => r.default)
 
@@ -92,17 +99,17 @@ export default function App() {
                 <Route path="clienti-a-mano/:id" element={<ManualClientDetail />} />
                 <Route path="calendario" element={<StaffCalendar />} />
                 <Route path="checkin" element={<Checkin />} />
-                <Route path="tablet" element={<Tablets />} />
+                <Route path="tablet" element={<Only admin><Tablets /></Only>} />
                 <Route path="schede" element={<Workouts />} />
                 <Route path="altro" element={<More />} />
-                <Route path="comunicazioni" element={<Comms />} />
-                <Route path="statistiche" element={<StatsPage />} />
-                <Route path="lead" element={<LeadsPage />} />
-                <Route path="listino" element={<PricingPage />} />
-                <Route path="shop" element={<ShopPage />} />
-                <Route path="export" element={<ExportPage />} />
-                <Route path="impostazioni" element={<SettingsPage />} />
-                <Route path="registro" element={<AuditPage />} />
+                <Route path="comunicazioni" element={<Only><Comms /></Only>} />
+                <Route path="statistiche" element={<Only><StatsPage /></Only>} />
+                <Route path="lead" element={<Only><LeadsPage /></Only>} />
+                <Route path="listino" element={<Only admin><PricingPage /></Only>} />
+                <Route path="shop" element={<Only><ShopPage /></Only>} />
+                <Route path="export" element={<Only><ExportPage /></Only>} />
+                <Route path="impostazioni" element={<Only admin><SettingsPage /></Only>} />
+                <Route path="registro" element={<Only admin><AuditPage /></Only>} />
                 <Route path="messaggi" element={<Social.Messages />} />
                 <Route path="notifiche" element={<Social.Notifications />} />
               </Route>
