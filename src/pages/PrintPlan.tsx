@@ -63,7 +63,7 @@ export default function PrintPlan() {
         ) : days.map(([day, items]) => {
           return (
             <section key={day} className="day mt-4">
-              <h2 className="day-title mb-0 bg-[#032143] px-3 py-1.5 font-display text-xl uppercase tracking-wide text-white">{day}</h2>
+              <h2 className="day-title mb-0 bg-[#032143] px-3 py-1.5 font-print text-xl uppercase tracking-wide text-white">{day}</h2>
               {items.length === 0 ? (
                 <p className="border border-t-0 border-[#cbd5e0] px-3 py-3 text-sm text-[#718096]">Nessun esercizio</p>
               ) : (
@@ -89,7 +89,7 @@ export default function PrintPlan() {
                         const img = it.show_photo !== false ? ex?.images?.[0] : undefined
                         return (
                           <tr key={it.id} className="exercise align-middle">
-                            <td className="border border-[#cbd5e0] px-1 py-1.5 text-center font-display text-lg text-[#032143]">{i + 1}</td>
+                            <td className="border border-[#cbd5e0] px-1 py-1.5 text-center font-print text-lg text-[#032143]">{i + 1}</td>
                             {withPhoto && <td className="border border-[#cbd5e0] p-1">{img && <img src={exerciseImg(img) ?? ''} alt="" className="aspect-square w-[22mm] rounded object-cover" />}</td>}
                             <td className="border border-[#cbd5e0] px-2 py-1.5">
                               <div className="font-bold leading-tight">{it.exercise_name}</div>
@@ -131,7 +131,7 @@ function SheetPrint({ plan, withPhoto, withVideo }: { plan: PrintablePlan; withP
         const size = gridSize(g)
         return (
           <section key={g.id} className="day mt-4">
-            <h2 className="day-title mb-0 bg-[#032143] px-3 py-1.5 font-display text-xl uppercase tracking-wide text-white">{g.title}</h2>
+            <h2 className="day-title mb-0 bg-[#032143] px-3 py-1.5 font-print text-xl uppercase tracking-wide text-white">{g.title}</h2>
             <div className="overflow-x-auto print:overflow-visible" style={size !== 100 ? { zoom: size / 100 } : undefined}>
               <table className="plan-grid w-full border-collapse text-left text-sm">
                 {header.some((h) => h.trim()) && (

@@ -1,4 +1,4 @@
-import { LazyMotion } from 'motion/react'
+import { LazyMotion, MotionConfig } from 'motion/react'
 import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { Toaster } from 'sonner'
@@ -48,6 +48,7 @@ const loadMotion = () => import('./lib/motion-features').then((r) => r.default)
 export default function App() {
   return (
     <AuthProvider>
+      <MotionConfig reducedMotion="user">
       <LazyMotion features={loadMotion}>
       <BrowserRouter>
         <Suspense fallback={<Spinner />}>
@@ -112,11 +113,12 @@ export default function App() {
         <Toaster
           position="top-center"
           toastOptions={{
-            style: { background: '#0F1F3A', color: '#FCF8ED', border: '1px solid #233A63', borderRadius: '16px' },
+            style: { background: 'rgba(30,33,38,0.92)', backdropFilter: 'blur(20px)', color: '#FCF8ED', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '18px' },
           }}
         />
       </BrowserRouter>
       </LazyMotion>
+      </MotionConfig>
     </AuthProvider>
   )
 }

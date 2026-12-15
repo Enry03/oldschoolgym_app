@@ -13,7 +13,7 @@ export function PaperHeader({ title, athlete, notes }: { title: string; athlete?
       <header className="flex items-center gap-3 border-b-2 border-[#032143] pb-2">
         <Logo size={40} />
         <div className="min-w-0 flex-1">
-          <h1 className="truncate font-display text-xl uppercase leading-tight text-[#032143]">{title || 'Scheda'}</h1>
+          <h1 className="truncate font-print text-xl uppercase leading-tight text-[#032143]">{title || 'Scheda'}</h1>
           {athlete && (
             <div className="text-xs text-[#4a5568]">
               Atleta: <strong className="text-[#0b1730]">{athlete}</strong>
