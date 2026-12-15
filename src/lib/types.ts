@@ -258,6 +258,8 @@ export interface Announcement {
   category: string
   image_url: string | null
   is_pinned: boolean
+  is_urgent: boolean
+  expires_at: string | null
   audience: 'all' | 'clients' | 'staff'
   published_at: string
 }

@@ -1,12 +1,12 @@
 import { m } from 'motion/react'
-import { BarChart3, ChevronRight, ClipboardList, Download, History, Megaphone, MessageCircle, NotebookPen, Package, Phone, Plus, ScanLine, Settings, ShoppingBag, Tablet, Tag, Trash2, UserPlus, Users } from 'lucide-react'
+import { BarChart3, ChevronRight, ClipboardList, Download, History, Megaphone, MessageCircle, NotebookPen, Package, Phone, Plus, ScanLine, Settings, Share2, ShoppingBag, Tablet, Tag, Trash2, UserPlus, Users } from 'lucide-react'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Badge, Button, Card, Empty, Field, Input, Loading, PageHeader, SectionTitle, Segmented, Select, Sheet, Skeleton, Stat, Textarea, Toggle } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
 import { CLIENT_PREVIEW } from '../../layouts/Layouts'
-import { downloadCsv, euro, fmtDate, fmtRelative, isoDate, methodLabel } from '../../lib/format'
+import { downloadCsv, euro, fmtDate, fmtRelative, isoDate, methodLabel, whatsappShareUrl } from '../../lib/format'
 import { useAsync } from '../../lib/hooks'
 import { errMsg, supabase } from '../../lib/supabase'
 import type { Announcement, GymSettings, Lead, PaymentMethod, Plan, Product } from '../../lib/types'
@@ -65,7 +65,8 @@ export function Comms() {
   })
   async function saveNews() {
     if (!edit?.title || !edit.body) return toast.error('Titolo e testo obbligatori')
-    const row = { title: edit.title, body: edit.body, category: edit.category ?? 'News', is_pinned: !!edit.is_pinned, audience: edit.audience ?? 'all', created_by: profile!.id }
+    if (edit.expires_at && new Date(edit.expires_at) <= new Date()) return toast.error('La data di scadenza deve essere futura')
+    const row = { title: edit.title, body: edit.body, category: edit.category ?? 'News', is_pinned: !!edit.is_pinned, is_urgent: !!edit.is_urgent, expires_at: edit.expires_at ?? null, audience: edit.audience ?? 'all', created_by: profile!.id }
     const { error } = edit.id ? await supabase.from('announcements').update(row).eq('id', edit.id) : await supabase.from('announcements').insert(row)
     if (error) return toast.error(errMsg(error))
     toast.success(edit.id ? 'News aggiornata' : 'News pubblicata e notificata')
@@ -103,12 +104,27 @@ export function Comms() {
               <button key={n.id} onClick={() => setEdit(n)} className="card flex w-full items-center gap-3 p-4 text-left">
                 <div className="flex-1">
                   <div className="flex items-center gap-2">
+                    {n.is_urgent && <Badge tone="red">Urgente</Badge>}
                     <Badge tone="gold">{n.category}</Badge>
                     {n.is_pinned && <Badge tone="blue">In evidenza</Badge>}
+                    {n.expires_at && new Date(n.expires_at) <= new Date() && <Badge>Scaduta</Badge>}
                   </div>
                   <div className="mt-1 font-semibold">{n.title}</div>
-                  <div className="text-xs text-muted">{fmtRelative(n.published_at)}</div>
+                  <div className="text-xs text-muted">
+                    {fmtRelative(n.published_at)}
+                    {n.expires_at && ` · visibile fino al ${fmtDate(n.expires_at, 'd MMM')}`}
+                  </div>
                 </div>
+                <a
+                  href={whatsappShareUrl(n)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Condividi su WhatsApp"
+                  onClick={(e) => e.stopPropagation()}
+                  className="grid size-10 shrink-0 place-items-center rounded-xl text-muted active:bg-surface-2"
+                >
+                  <Share2 className="size-4" />
+                </a>
               </button>
             ))}
           </div>
@@ -171,7 +187,17 @@ export function Comms() {
             <Field label="Testo">
               <Textarea className="min-h-40" value={edit.body ?? ''} onChange={(e) => setEdit({ ...edit, body: e.target.value })} />
             </Field>
+            <Field label="Visibile fino al" hint="Facoltativo: dopo questa data l'annuncio sparisce dalla bacheca dei clienti">
+              <Input
+                type="date"
+                min={isoDate()}
+                value={edit.expires_at ? isoDate(new Date(edit.expires_at)) : ''}
+                onChange={(e) => setEdit({ ...edit, expires_at: e.target.value ? new Date(`${e.target.value}T23:59:59`).toISOString() : null })}
+              />
+            </Field>
+            <Toggle label="Avviso urgente" desc="In rosso in cima alla home dei clienti (chiusure, guasti...)" checked={!!edit.is_urgent} onChange={(v) => setEdit({ ...edit, is_urgent: v })} />
             <Toggle label="In evidenza" checked={!!edit.is_pinned} onChange={(v) => setEdit({ ...edit, is_pinned: v })} />
+            {!edit.id && <p className="text-xs text-muted">Alla pubblicazione arriva una notifica a chi può vederlo.</p>}
           </div>
         )}
       </Sheet>
