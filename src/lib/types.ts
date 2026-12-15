@@ -343,6 +343,8 @@ export interface ManualClient {
   first_name: string
   last_name: string
   phone: string | null
+  /** serve a collegarlo all'account quando la persona si iscrive dall'app (0021) */
+  email: string | null
   birth_date: string | null
   height_cm: number | null
   weight_kg: number | null

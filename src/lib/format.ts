@@ -82,3 +82,13 @@ export function ageYears(birth?: string | null): number | null {
   if (now.getMonth() + 1 < m || (now.getMonth() + 1 === m && now.getDate() < d)) a--
   return Number.isFinite(a) && a >= 0 && a < 130 ? a : null
 }
+
+/** Ingressi segnati e posti totali di una tessera a mano (rows: prima riga = titoli; boxes: ogni casella). */
+export function cardCount(c: { layout: 'rows' | 'boxes'; cells: string[][] }) {
+  if (c.layout === 'boxes') {
+    const all = c.cells.flat()
+    return { used: all.filter((x) => x.trim()).length, total: all.length }
+  }
+  const rows = c.cells.slice(1)
+  return { used: rows.filter((r) => r.some((x) => x.trim())).length, total: rows.length }
+}

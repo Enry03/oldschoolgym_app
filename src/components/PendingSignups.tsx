@@ -6,7 +6,7 @@ import { useAuth } from '../context/AuthContext'
 import { ageYears, fmtDate, fullName } from '../lib/format'
 import { useAsync } from '../lib/hooks'
 import { errMsg, supabase } from '../lib/supabase'
-import type { Profile } from '../lib/types'
+import type { ManualClient, Profile } from '../lib/types'
 import { Avatar, Badge, Button, Field, Input, SectionTitle, Sheet } from './ui'
 
 // Riduce la foto (lato lungo 640px, JPEG) prima del caricamento: più leggera e senza dati EXIF/GPS
@@ -35,6 +35,13 @@ export default function PendingSignups() {
     if (error) throw error
     return (data as Profile[]) ?? []
   })
+  // clienti a mano con la stessa email (0021): all'approvazione si collegano e ritrovano i loro dati
+  const { data: manual } = useAsync(async () => {
+    const { data } = await supabase.from('manual_clients').select('id, first_name, last_name, email').is('profile_id', null).not('email', 'is', null)
+    return (data as Pick<ManualClient, 'id' | 'first_name' | 'last_name' | 'email'>[]) ?? []
+  })
+  const matchOf = (p: Profile) => (p.email ? manual?.find((x) => x.email?.toLowerCase() === p.email!.toLowerCase()) : undefined)
+  const [noLink, setNoLink] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState<string | null>(null)
   const [rejecting, setRejecting] = useState<Profile | null>(null)
   const [approving, setApproving] = useState<Profile | null>(null)
@@ -51,7 +58,14 @@ export default function PendingSignups() {
     const { error } = await supabase.rpc('review_signup', { p_user: p.id, p_approve: approve, p_reason: why ?? null, p_guardian_ok: guardian })
     setBusy(null)
     if (error) return toast.error(errMsg(error))
-    toast.success(approve ? `${fullName(p)} approvato` : 'Iscrizione rifiutata')
+    const mc = approve && !noLink.has(p.id) ? matchOf(p) : undefined
+    if (mc) {
+      // l'admin ha appena riconosciuto la persona in reception: se l'email non è ancora confermata, vale la sua conferma
+      let r = await supabase.rpc('link_manual_client', { p_manual: mc.id, p_profile: p.id, p_force: false })
+      if (r.error && /non coincide|non è confermata/.test(r.error.message)) r = await supabase.rpc('link_manual_client', { p_manual: mc.id, p_profile: p.id, p_force: true })
+      if (r.error) toast.error(`Approvato, ma non collegato al cliente a mano: ${errMsg(r.error)}`)
+    }
+    toast.success(approve ? `${fullName(p)} approvato${mc ? ' e collegato ai suoi dati' : ''}` : 'Iscrizione rifiutata')
     setRejecting(null)
     setApproving(null)
     setGuardianOk(false)
@@ -154,6 +168,26 @@ export default function PendingSignups() {
                     )}
                   </div>
                 </div>
+                {matchOf(p) && (
+                  <label className="flex items-start gap-2 rounded-xl bg-gold/10 px-3 py-2 text-xs text-cream/90">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 size-4 accent-[#F5C518]"
+                      checked={!noLink.has(p.id)}
+                      onChange={(e) =>
+                        setNoLink((s) => {
+                          const n = new Set(s)
+                          if (e.target.checked) n.delete(p.id)
+                          else n.add(p.id)
+                          return n
+                        })
+                      }
+                    />
+                    <span>
+                      È già tra i clienti a mano come <strong>{fullName(matchOf(p)!)}</strong>: approvando, collego l'account e ritrova tessere, misure, certificato e note. Togli la spunta se non è la stessa persona.
+                    </span>
+                  </label>
+                )}
                 {missing.length > 0 && (
                   <div className="flex items-start gap-2 rounded-xl bg-danger/10 px-3 py-2 text-xs text-cream/90">
                     <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-danger" />

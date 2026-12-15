@@ -1,29 +1,20 @@
 import { m } from 'motion/react'
-import { Check, FileCheck2, Minus, Pencil, Phone, Plus, Search, Trash2, UserPlus } from 'lucide-react'
+import { Check, FileCheck2, Link2, Minus, Pencil, Phone, Plus, Search, Trash2, Unlink, UserPlus } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Badge, Button, Chips, Empty, Field, Input, Loading, PageHeader, SectionTitle, Segmented, Sheet, Textarea, Toggle } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
-import { daysUntil, euro, fmtDate, fullName, isoDate } from '../../lib/format'
+import { cardCount, daysUntil, euro, fmtDate, fullName, isoDate } from '../../lib/format'
 import { useAsync } from '../../lib/hooks'
 import { errMsg, supabase } from '../../lib/supabase'
-import type { ManualCard, ManualClient } from '../../lib/types'
+import type { ManualCard, ManualClient, Profile } from '../../lib/types'
 
 /* ---------- regole condivise ---------- */
 
 const MAX = { rows: 100, cols: 12, cell: 60 }
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, Math.round(v) || min))
 
-/** Ingressi segnati e posti totali della tessera. */
-export function cardCount(c: Pick<ManualCard, 'layout' | 'cells'>) {
-  if (c.layout === 'boxes') {
-    const all = c.cells.flat()
-    return { used: all.filter((x) => x.trim()).length, total: all.length }
-  }
-  const rows = c.cells.slice(1)
-  return { used: rows.filter((r) => r.some((x) => x.trim())).length, total: rows.length }
-}
 
 function certState(c: Pick<ManualClient, 'cert_ok' | 'cert_expires_on'>): { tone: 'green' | 'gold' | 'red'; label: string } {
   if (!c.cert_ok) return { tone: 'red', label: 'Certificato: no' }
@@ -135,7 +126,7 @@ export default function ManualClients() {
 /* ================= MODULO CLIENTE ================= */
 
 function ClientSheet({ open, onClose, onSaved, client }: { open: boolean; onClose: () => void; onSaved: (id: string) => void; client?: ManualClient }) {
-  const blank = { first_name: '', last_name: '', phone: '', birth_date: '', height_cm: '', weight_kg: '', notes: '', cert_ok: false, cert_expires_on: '' }
+  const blank = { first_name: '', last_name: '', phone: '', email: '', birth_date: '', height_cm: '', weight_kg: '', notes: '', cert_ok: false, cert_expires_on: '' }
   const [f, setF] = useState(blank)
   const [busy, setBusy] = useState(false)
   useEffect(() => {
@@ -146,6 +137,7 @@ function ClientSheet({ open, onClose, onSaved, client }: { open: boolean; onClos
             first_name: client.first_name,
             last_name: client.last_name,
             phone: client.phone ?? '',
+            email: client.email ?? '',
             birth_date: client.birth_date ?? '',
             height_cm: client.height_cm?.toString() ?? '',
             weight_kg: client.weight_kg?.toString() ?? '',
@@ -164,10 +156,13 @@ function ClientSheet({ open, onClose, onSaved, client }: { open: boolean; onClos
     const weight = numOrNull(f.weight_kg)
     if (height !== null && (height < 50 || height > 250)) return toast.error('Altezza in centimetri, tra 50 e 250')
     if (weight !== null && (weight < 20 || weight > 300)) return toast.error('Peso in kg, tra 20 e 300')
+    const email = f.email.trim().toLowerCase()
+    if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return toast.error('Email non valida')
     const row = {
       first_name: f.first_name.trim(),
       last_name: f.last_name.trim(),
       phone: f.phone.trim() || null,
+      email: email || null,
       birth_date: f.birth_date || null,
       height_cm: height,
       weight_kg: weight,
@@ -180,7 +175,7 @@ function ClientSheet({ open, onClose, onSaved, client }: { open: boolean; onClos
       ? await supabase.from('manual_clients').update(row).eq('id', client.id).select('id').single()
       : await supabase.from('manual_clients').insert(row).select('id').single()
     setBusy(false)
-    if (res.error) return toast.error(errMsg(res.error))
+    if (res.error) return toast.error(res.error.code === '23505' ? 'Questa email è già su un altro cliente a mano' : errMsg(res.error))
     toast.success(client ? 'Dati aggiornati' : 'Cliente aggiunto')
     onClose()
     onSaved(res.data.id)
@@ -199,6 +194,9 @@ function ClientSheet({ open, onClose, onSaved, client }: { open: boolean; onClos
           </Field>
         </div>
         <p className="text-xs text-muted">Il resto è facoltativo.</p>
+        <Field label="Email" hint="Se poi si iscrive all'app con questa email, ritrova i suoi dati">
+          <Input type="email" inputMode="email" autoComplete="off" value={f.email} maxLength={254} onChange={set('email')} />
+        </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Telefono">
             <Input type="tel" value={f.phone} maxLength={30} onChange={set('phone')} />
@@ -232,7 +230,7 @@ function ClientSheet({ open, onClose, onSaved, client }: { open: boolean; onClos
 export function ManualClientDetail() {
   const { id } = useParams()
   const nav = useNavigate()
-  const { isFront } = useAuth()
+  const { isFront, isAdmin } = useAuth()
   const [edit, setEdit] = useState(false)
   const [newCard, setNewCard] = useState(false)
   const { data, loading, reload } = useAsync(async () => {
@@ -296,6 +294,7 @@ export function ManualClientDetail() {
         )}
         {c.notes && <p className="whitespace-pre-wrap text-sm text-muted">{c.notes}</p>}
       </div>
+      <AccountLink c={c} isAdmin={isAdmin} onChanged={reload} />
 
       <div className="mt-6">
         <SectionTitle
@@ -326,6 +325,136 @@ export function ManualClientDetail() {
       <ClientSheet open={edit} onClose={() => setEdit(false)} onSaved={reload} client={c} />
       <NewCardSheet open={newCard} onClose={() => setNewCard(false)} clientId={c.id} onSaved={reload} />
     </div>
+  )
+}
+
+/* ================= COLLEGAMENTO ALL'ACCOUNT ================= */
+
+type Acc = Pick<Profile, 'id' | 'first_name' | 'last_name' | 'email' | 'approval_status'>
+const accFields = 'id, first_name, last_name, email, approval_status'
+
+/**
+ * Collega il cliente a mano al suo account dell'app (solo admin, funzione link_manual_client).
+ * Con la stessa email già confermata basta un tocco; altrimenti l'admin conferma di aver riconosciuto la persona.
+ * Al collegamento telefono, misure, certificato e note passano all'account; le tessere restano qui e il cliente le vede.
+ */
+function AccountLink({ c, isAdmin, onChanged }: { c: ManualClient; isAdmin: boolean; onChanged: () => void }) {
+  const [pick, setPick] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const { data } = useAsync(async () => {
+    if (c.profile_id) {
+      const { data } = await supabase.from('profiles').select(accFields).eq('id', c.profile_id).maybeSingle()
+      return { linked: data as Acc | null, match: null }
+    }
+    if (!isAdmin || !c.email) return { linked: null, match: null }
+    const { data } = await supabase.from('profiles').select(accFields).eq('role', 'client').ilike('email', c.email.replace(/[\\%_]/g, '\\$&')).limit(1).maybeSingle()
+    return { linked: null, match: data as Acc | null }
+  }, [c.profile_id, c.email, isAdmin])
+
+  async function link(a: Acc, force: boolean) {
+    if (force && !confirm(`Collegare ${fullName(c)} all'account di ${fullName(a) || a.email}?\n\nFallo solo se hai riconosciuto la persona: vedrà le tessere e i suoi dati passano all'account.`)) return
+    setBusy(true)
+    const { error } = await supabase.rpc('link_manual_client', { p_manual: c.id, p_profile: a.id, p_force: force })
+    setBusy(false)
+    if (error) {
+      if (!force && /non coincide|non è confermata/.test(error.message)) return link(a, true)
+      return toast.error(errMsg(error))
+    }
+    toast.success('Collegato: i dati sono passati all’account')
+    setPick(false)
+    onChanged()
+  }
+
+  async function unlink() {
+    if (!confirm("Scollegare l'account? Le tessere non saranno più visibili al cliente. Misure, certificato e note già copiati restano sull'account.")) return
+    const { error } = await supabase.rpc('unlink_manual_client', { p_manual: c.id })
+    if (error) return toast.error(errMsg(error))
+    toast.success('Scollegato')
+    onChanged()
+  }
+
+  if (c.profile_id) {
+    return (
+      <div className="card mt-3 flex flex-wrap items-center gap-3 p-3 text-sm">
+        <Link2 className="size-4 text-gold" />
+        <span className="min-w-0 flex-1">
+          Collegato all'account{' '}
+          {data?.linked ? (
+            <Link to={`/staff/clienti/${c.profile_id}`} className="font-semibold text-gold">
+              {fullName(data.linked) || data.linked.email}
+            </Link>
+          ) : (
+            'dell’app'
+          )}
+        </span>
+        {isAdmin && (
+          <Button size="sm" variant="ghost" icon={<Unlink className="size-4" />} onClick={unlink}>
+            Scollega
+          </Button>
+        )}
+      </div>
+    )
+  }
+  if (!isAdmin) return null
+  return (
+    <div className="card mt-3 space-y-2 p-3 text-sm">
+      {data?.match ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="min-w-0 flex-1">
+            Si è iscritto all'app con questa email: <strong>{fullName(data.match) || data.match.email}</strong>
+            {data.match.approval_status === 'pending' && ' (in attesa di approvazione)'}
+          </span>
+          <Button size="sm" loading={busy} icon={<Link2 className="size-4" />} onClick={() => link(data.match!, false)}>
+            Collega
+          </Button>
+        </div>
+      ) : (
+        <p className="text-muted">
+          {c.email ? 'Nessun account con questa email per ora: quando si iscrive lo trovi qui e nelle iscrizioni da approvare.' : 'Non ha ancora un account collegato. Scrivi la sua email: quando si iscrive all’app ritrova i suoi dati.'}
+        </p>
+      )}
+      <button type="button" className="text-xs text-gold" onClick={() => setPick(true)}>
+        Collega a un altro account…
+      </button>
+      <AccountPicker open={pick} onClose={() => setPick(false)} onPick={(a) => link(a, true)} busy={busy} />
+    </div>
+  )
+}
+
+function AccountPicker({ open, onClose, onPick, busy }: { open: boolean; onClose: () => void; onPick: (a: Acc) => void; busy: boolean }) {
+  const [q, setQ] = useState('')
+  const { data } = useAsync(async () => {
+    if (!open) return []
+    const [p, mc] = await Promise.all([
+      supabase.from('profiles').select(accFields).eq('role', 'client').neq('approval_status', 'rejected').order('last_name').limit(500),
+      supabase.from('manual_clients').select('profile_id').not('profile_id', 'is', null),
+    ])
+    const taken = new Set(((mc.data as { profile_id: string }[]) ?? []).map((x) => x.profile_id))
+    return ((p.data as Acc[]) ?? []).filter((a) => !taken.has(a.id))
+  }, [open])
+  const list = useMemo(() => {
+    const s = q.trim().toLowerCase()
+    return (data ?? []).filter((a) => !s || `${a.first_name} ${a.last_name} ${a.email ?? ''}`.toLowerCase().includes(s)).slice(0, 30)
+  }, [data, q])
+  return (
+    <Sheet open={open} onClose={onClose} title="Collega a un account">
+      <div className="space-y-3">
+        <Input placeholder="Cerca per nome o email" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+        {list.length === 0 ? (
+          <p className="text-sm text-muted">Nessun account libero trovato.</p>
+        ) : (
+          list.map((a) => (
+            <button key={a.id} type="button" disabled={busy} onClick={() => onPick(a)} className="card flex w-full items-center gap-3 p-3 text-left disabled:opacity-50">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-semibold">{fullName(a) || 'Senza nome'}</span>
+                <span className="block truncate text-xs text-muted">{a.email}</span>
+              </span>
+              {a.approval_status === 'pending' && <Badge tone="gold">In attesa</Badge>}
+            </button>
+          ))
+        )}
+      </div>
+    </Sheet>
   )
 }
 

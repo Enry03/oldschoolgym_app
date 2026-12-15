@@ -1,7 +1,7 @@
 import { m } from 'motion/react'
 import { CalendarCheck, CheckCircle2, ClipboardList, FileHeart, PauseCircle, Plus, Receipt, StickyNote } from 'lucide-react'
 import { useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Avatar, Badge, Button, Card, Empty, Field, Input, Loading, PageHeader, SectionTitle, Segmented, Select, Sheet, Toggle } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
@@ -25,6 +25,10 @@ export default function ClientDetail() {
     const { data, error } = await supabase.from('profiles').select('*').eq('id', id!).single()
     if (error) throw error
     return data as Profile
+  }, [id])
+  const { data: manual } = useAsync(async () => {
+    const { data } = await supabase.from('manual_clients').select('id').eq('profile_id', id!).maybeSingle()
+    return data as { id: string } | null
   }, [id])
 
   if (loading) return <Loading rows={4} />
@@ -53,6 +57,11 @@ export default function ClientDetail() {
         <div className="mt-3">
           <ContactButtons c={c} />
         </div>
+        {manual && (
+          <Link to={`/staff/clienti-a-mano/${manual.id}`} className="mt-3 inline-flex items-center gap-1.5 text-sm text-gold">
+            <ClipboardList className="size-4" /> Tessere a mano
+          </Link>
+        )}
       </m.div>
       <Segmented<Tab> value={tab} onChange={setTab} options={tabs} className="mb-5" />
       {tab === 'info' && <InfoTab c={c} onChanged={reload} isAdmin={isAdmin} isFront={isFront} />}
