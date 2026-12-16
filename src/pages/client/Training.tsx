@@ -305,7 +305,7 @@ const measureFields: { key: keyof Measurement; label: string; unit: string }[] =
 ]
 
 export function ProgressTab({ userId, readOnly }: { userId?: string; readOnly?: boolean }) {
-  const { profile } = useAuth()
+  const { profile, isAdmin } = useAuth()
   const uid = userId ?? profile?.id
   const isMe = uid === profile?.id
   const { data: ms, loading, reload } = useAsync(async () => {
@@ -379,6 +379,37 @@ export function ProgressTab({ userId, readOnly }: { userId?: string; readOnly?: 
             </div>
           ))}
         </div>
+      )}
+
+      {(ms ?? []).length > 0 && (
+        <details className="mt-3">
+          <summary className="cursor-pointer text-sm font-semibold text-muted">Tutte le misurazioni ({ms!.length})</summary>
+          <div className="mt-2 space-y-1.5">
+            {[...ms!].reverse().map((x) => (
+              <div key={x.id} className="flex items-center gap-2 rounded-xl bg-surface/60 px-3 py-2 text-sm">
+                <span className="w-20 shrink-0 font-semibold">{fmtDate(x.measured_on, 'd/M/yy')}</span>
+                <span className="min-w-0 flex-1 truncate text-xs text-muted">
+                  {measureFields.filter((f) => x[f.key] != null).map((f) => `${f.label} ${x[f.key]}${f.unit === '%' ? '%' : ` ${f.unit}`}`).join(' · ')}
+                </span>
+                {(x.created_by === profile?.id || isAdmin) && (
+                  <button
+                    type="button"
+                    aria-label={`Elimina misurazione del ${fmtDate(x.measured_on)}`}
+                    className="grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-white/5 hover:text-danger"
+                    onClick={async () => {
+                      if (!confirm(`Eliminare la misurazione del ${fmtDate(x.measured_on)}?`)) return
+                      const { error } = await supabase.from('measurements').delete().eq('id', x.id)
+                      if (error) return toast.error(errMsg(error))
+                      reload()
+                    }}
+                  >
+                    <Trash2 className="size-4" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </details>
       )}
 
       {exercises.length > 0 && (

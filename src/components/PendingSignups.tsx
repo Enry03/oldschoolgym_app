@@ -1,8 +1,9 @@
 import { AnimatePresence, m } from 'motion/react'
-import { AlertTriangle, Camera, Check, Mail, Phone, UserCheck, X } from 'lucide-react'
+import { AlertTriangle, Camera, Check, Mail, Phone, UserCheck, Users, X } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useAuth } from '../context/AuthContext'
+import { findMatches } from '../lib/duplicates'
 import { ageYears, fmtDate, fullName } from '../lib/format'
 import { useAsync } from '../lib/hooks'
 import { errMsg, supabase } from '../lib/supabase'
@@ -35,13 +36,20 @@ export default function PendingSignups() {
     if (error) throw error
     return (data as Profile[]) ?? []
   })
-  // clienti senza app con la stessa email (0023): approvando, l'account si unisce alla loro scheda e ritrovano tutto
+  // clienti senza app che somigliano a chi si iscrive (stessa email, telefono, nome simile, data di nascita).
+  // Con la stessa email la spunta "unisci" è già messa; per gli altri casi la mette il gestore se è la stessa persona.
   const { data: manual, reload: reloadManual } = useAsync(async () => {
-    const { data } = await supabase.from('profiles').select('id, first_name, last_name, email').eq('offline', true).not('email', 'is', null)
-    return (data as Pick<Profile, 'id' | 'first_name' | 'last_name' | 'email'>[]) ?? []
+    const { data } = await supabase.from('profiles').select('id, first_name, last_name, email, phone, birth_date').eq('offline', true)
+    return (data as Pick<Profile, 'id' | 'first_name' | 'last_name' | 'email' | 'phone' | 'birth_date'>[]) ?? []
   })
-  const matchOf = (p: Profile) => (p.email ? manual?.find((x) => x.email?.toLowerCase() === p.email!.toLowerCase()) : undefined)
-  const [noLink, setNoLink] = useState<Set<string>>(new Set())
+  const matchesOf = (p: Profile) => findMatches(p, manual ?? [])
+  // scelta del gestore per ogni iscrizione: id della scheda da unire, null = nessuna; se non ha scelto vale la stessa email
+  const [pick, setPick] = useState<Record<string, string | null>>({})
+  const chosenOf = (p: Profile) => {
+    const ms = matchesOf(p)
+    const id = p.id in pick ? pick[p.id] : (ms.find((r) => r.why.includes('stessa email'))?.x.id ?? null)
+    return ms.find((r) => r.x.id === id)?.x
+  }
   const [busy, setBusy] = useState<string | null>(null)
   const [rejecting, setRejecting] = useState<Profile | null>(null)
   const [approving, setApproving] = useState<Profile | null>(null)
@@ -55,12 +63,11 @@ export default function PendingSignups() {
 
   async function review(p: Profile, approve: boolean, why?: string, guardian = false) {
     setBusy(p.id)
-    const mc = approve && !noLink.has(p.id) ? matchOf(p) : undefined
+    const mc = approve ? chosenOf(p) : undefined
     if (mc) {
       // prima l'unione (porta anche la data di nascita, che serve all'approvazione).
-      // L'admin sta riconoscendo la persona: se l'email non è ancora confermata vale la sua conferma.
-      let r = await supabase.rpc('merge_offline_client', { p_offline: mc.id, p_account: p.id, p_force: false })
-      if (r.error && /non coincide|non è confermata/.test(r.error.message)) r = await supabase.rpc('merge_offline_client', { p_offline: mc.id, p_account: p.id, p_force: true })
+      // Il gestore ha riconosciuto la persona e ha scelto lui la scheda: vale la sua conferma anche senza email uguale.
+      const r = await supabase.rpc('merge_offline_client', { p_offline: mc.id, p_account: p.id, p_force: true })
       if (r.error) {
         setBusy(null)
         return toast.error(`Non sono riuscito a unire i dati: ${errMsg(r.error)}`)
@@ -177,25 +184,27 @@ export default function PendingSignups() {
                     )}
                   </div>
                 </div>
-                {matchOf(p) && (
-                  <label className="flex items-start gap-2 rounded-xl bg-gold/10 px-3 py-2 text-xs text-cream/90">
-                    <input
-                      type="checkbox"
-                      className="mt-0.5 size-4 accent-[#F5C518]"
-                      checked={!noLink.has(p.id)}
-                      onChange={(e) =>
-                        setNoLink((s) => {
-                          const n = new Set(s)
-                          if (e.target.checked) n.delete(p.id)
-                          else n.add(p.id)
-                          return n
-                        })
-                      }
-                    />
-                    <span>
-                      È già tra i clienti senza app come <strong>{fullName(matchOf(p)!)}</strong>: approvando, unisco l'account alla sua scheda e ritrova tessere, schede, misure, abbonamenti e presenze. Togli la spunta se non è la stessa persona.
-                    </span>
-                  </label>
+                {matchesOf(p).length > 0 && (
+                  <div className="space-y-1.5 rounded-xl bg-gold/10 px-3 py-2 text-xs text-cream/90">
+                    <p className="flex items-center gap-1.5 font-semibold">
+                      <Users className="size-3.5 text-gold" /> Forse è già tra i tuoi clienti senza app
+                    </p>
+                    {matchesOf(p).map(({ x, why }) => (
+                      <label key={x.id} className="flex items-start gap-2">
+                        <input
+                          type="checkbox"
+                          className="mt-0.5 size-4 accent-[#F5C518]"
+                          checked={chosenOf(p)?.id === x.id}
+                          onChange={(e) => setPick((s) => ({ ...s, [p.id]: e.target.checked ? x.id : null }))}
+                        />
+                        <span>
+                          <strong>{fullName(x)}</strong> ({why.join(', ')}
+                          {x.birth_date ? `, nato il ${fmtDate(x.birth_date)}` : ''}
+                          {x.phone ? `, ${x.phone}` : ''}). Spunta se è la stessa persona: approvando unisco l'account alla sua scheda e ritrova tessere, schede, misure, abbonamenti, pagamenti e presenze.
+                        </span>
+                      </label>
+                    ))}
+                  </div>
                 )}
                 {missing.length > 0 && (
                   <div className="flex items-start gap-2 rounded-xl bg-danger/10 px-3 py-2 text-xs text-cream/90">

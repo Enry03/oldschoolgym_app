@@ -19,6 +19,7 @@ interface Dash {
   checkins_today: number
   in_gym_now: number
   revenue_month_cents: number | null
+  revenue_month: { payments: number; cards: number; sales: number } | null
   pending_payments_cents: number | null
   expiring_7d: number
   certs_expiring_30d: number
@@ -89,7 +90,7 @@ export default function StaffDashboard() {
             </m.button>
             <Stat icon={<Users />} label="Iscritti attivi" value={d.active_members} sub={`su ${d.total_clients} clienti`} onClick={() => nav('/staff/clienti')} />
             {isFront ? (
-              <Stat icon={<Wallet />} label="Incassi mese" value={euro(d.revenue_month_cents ?? 0)} sub={d.pending_payments_cents ? `${euro(d.pending_payments_cents)} da incassare` : 'Nessun sospeso'} onClick={() => nav('/staff/statistiche')} />
+              <Stat icon={<Wallet />} label={`Incassato a ${fmtDate(new Date(), 'MMMM')}`} value={euro(d.revenue_month_cents ?? 0)} sub={d.pending_payments_cents ? `${euro(d.pending_payments_cents)} ancora da incassare` : 'Nessun sospeso · tocca per il dettaglio'} onClick={() => nav('/staff/statistiche#incassi')} />
             ) : (
               <Stat icon={<CalendarClock />} label="Lezioni oggi" value={d.today_sessions.length} />
             )}

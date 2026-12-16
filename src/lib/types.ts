@@ -104,6 +104,9 @@ export interface Payment {
   paid_at: string | null
   receipt_number: number
   created_at: string
+  /** annullato (storno): resta nello storico ma non conta negli incassi */
+  voided_at?: string | null
+  void_reason?: string | null
 }
 
 export interface Certificate {
@@ -241,6 +244,7 @@ export interface Measurement {
   arm_cm: number | null
   thigh_cm: number | null
   notes: string | null
+  created_by?: string | null
 }
 
 export interface Goal {
