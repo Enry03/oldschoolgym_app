@@ -101,6 +101,9 @@ alter table public.manual_cards
   add column if not exists valid_days int check (valid_days is null or valid_days between 1 and 3660),
   add column if not exists expires_on date;
 
+-- lo staff sceglie inizio e validità (la scadenza la calcola solo il server)
+grant insert (starts_on, valid_days), update (starts_on, valid_days) on public.manual_cards to authenticated;
+
 -- Ingressi totali della tessera: righe sotto i titoli, oppure caselle
 create or replace function private.card_slots(k public.manual_cards)
 returns int language sql immutable set search_path = '' as $$

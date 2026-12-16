@@ -784,7 +784,7 @@ function NewMembershipSheet({ open, onClose, c, onSaved }: { open: boolean; onCl
             </div>
             <div className="w-24">
               <Field label="€">
-                <Input inputMode="decimal" value={x.price} onChange={(e) => setExtras(extras.map((y, j) => (j === i ? { ...y, price: e.target.value } : y)))} />
+                <Input aria-label={`Importo voce ${i + 1} in euro`} inputMode="decimal" value={x.price} onChange={(e) => setExtras(extras.map((y, j) => (j === i ? { ...y, price: e.target.value } : y)))} />
               </Field>
             </div>
             <button type="button" aria-label="Togli voce" onClick={() => setExtras(extras.filter((_, j) => j !== i))} className="mb-3 text-muted hover:text-danger">
@@ -798,16 +798,21 @@ function NewMembershipSheet({ open, onClose, c, onSaved }: { open: boolean; onCl
 
         {(chosen.length > 0 || fee !== null) && (
           <div className="space-y-2 rounded-2xl bg-white/5 p-3">
+            <div className="text-xs text-muted">Prezzi (modificabili)</div>
             {chosen.map((p) => (
               <div key={p.id} className="flex items-center gap-2 text-sm">
                 <span className="min-w-0 flex-1 truncate">{p.name}</span>
-                <Input aria-label={`Prezzo ${p.name} in euro`} className="w-24" inputMode="decimal" value={planPrice[p.id]} onChange={(e) => setPlanPrice({ ...planPrice, [p.id]: e.target.value })} />
+                <div className="w-28 shrink-0">
+                  <Input aria-label={`Prezzo ${p.name} in euro`} inputMode="decimal" value={planPrice[p.id]} onChange={(e) => setPlanPrice({ ...planPrice, [p.id]: e.target.value })} />
+                </div>
               </div>
             ))}
             {fee !== null && (
               <div className="flex items-center gap-2 text-sm">
                 <span className="min-w-0 flex-1">Quota iscrizione</span>
-                <Input aria-label="Prezzo quota iscrizione in euro" className="w-24" inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} />
+                <div className="w-28 shrink-0">
+                  <Input aria-label="Prezzo quota iscrizione in euro" inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} />
+                </div>
               </div>
             )}
           </div>
