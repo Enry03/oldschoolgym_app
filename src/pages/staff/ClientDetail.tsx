@@ -1,5 +1,5 @@
 import { m } from 'motion/react'
-import { CalendarCheck, CheckCircle2, ClipboardList, FileHeart, PauseCircle, Plus, Receipt, Send, StickyNote } from 'lucide-react'
+import { CalendarCheck, CheckCircle2, ClipboardList, FileHeart, PauseCircle, Plus, Receipt, Send, StickyNote, Trash2 } from 'lucide-react'
 import { lazy, Suspense, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -230,6 +230,8 @@ function InfoTab({ c, onChanged, isAdmin, isFront }: { c: Profile; onChanged: ()
       {isFront && c.role === 'client' && !c.offline && <ConsentHistory userId={c.id} />}
 
       {isFront && c.role === 'client' && <CertificatesBlock c={c} />}
+
+      {isAdmin && c.id !== profile?.id && <DeleteAccountBox c={c} onDeleted={() => nav('/staff/clienti', { replace: true })} />}
 
       <SectionTitle>
         <span className="flex items-center gap-2">
@@ -817,6 +819,55 @@ function AttendanceTab({ c }: { c: Profile }) {
 }
 
 /* ---------- CLIENTE SENZA APP ---------- */
+// Solo il gestore: elimina l'account (cliente, staff o cliente senza app). Il controllo vero è nel server.
+function DeleteAccountBox({ c, onDeleted }: { c: Profile; onDeleted: () => void }) {
+  const [open, setOpen] = useState(false)
+  const [confirm, setConfirm] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function del() {
+    setBusy(true)
+    const { data } = await supabase.auth.getSession()
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/delete-account`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${data.session?.access_token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_id: c.id }),
+    })
+    const j = await res.json().catch(() => ({}))
+    setBusy(false)
+    if (!res.ok) return toast.error(j.error ?? "Impossibile eliminare l'account")
+    toast.success(`Account di ${fullName(c)} eliminato`)
+    setOpen(false)
+    onDeleted()
+  }
+  return (
+    <>
+      <Button variant="danger" block icon={<Trash2 className="size-4" />} onClick={() => { setConfirm(''); setOpen(true) }}>
+        Elimina account
+      </Button>
+      <Sheet
+        open={open}
+        onClose={() => setOpen(false)}
+        title={`Elimina ${fullName(c)}`}
+        footer={
+          <Button variant="danger" block size="lg" loading={busy} disabled={confirm !== 'ELIMINA'} onClick={del}>
+            Elimina definitivamente
+          </Button>
+        }
+      >
+        <p className="text-sm text-cream/80">
+          {c.offline ? 'Verrà cancellata per sempre la sua scheda' : 'Verranno cancellati per sempre il suo accesso all\'app, il profilo'}
+          , schede, tessere, ingressi, progressi, foto, prenotazioni e messaggi. Non si può annullare.
+        </p>
+        <p className="mt-2 text-sm text-cream/80">I pagamenti già incassati restano nella contabilità con il suo nome, come richiesto dalla legge.</p>
+        {c.role !== 'client' && <p className="mt-2 text-sm text-cream/80">Se vuoi solo togliergli l'accesso per un po', usa "Account attivo" qui sopra.</p>}
+        <Field label='Scrivi "ELIMINA" per confermare'>
+          <Input value={confirm} onChange={(e) => setConfirm(e.target.value.toUpperCase())} />
+        </Field>
+      </Sheet>
+    </>
+  )
+}
+
 // Segnato dallo staff, senza accesso all'app. "Invita all'app" crea l'account (in attesa) e manda l'email:
 // approvandolo dalle iscrizioni, l'account si unisce a questa scheda e la persona ritrova tutto.
 function OfflineBox({ c, canInvite }: { c: Profile; canInvite: boolean }) {
