@@ -7,7 +7,7 @@ import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Avatar, Badge, Button, Empty, Field, Input, Loading, PageHeader, SaveDelete, Segmented, Select, Sheet, Textarea } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
-import { bookingLabel, fmtDate, fmtDay, fmtTime, fullName } from '../../lib/format'
+import { bookingLabel, fmtDate, fmtDay, fmtTime, fullName, isoDate } from '../../lib/format'
 import { useAsync } from '../../lib/hooks'
 import { errMsg, supabase } from '../../lib/supabase'
 import type { BookingStatus, Course, SessionRow, StaffMember } from '../../lib/types'
@@ -427,14 +427,15 @@ function Closures() {
   const [day, setDay] = useState('')
   const [reason, setReason] = useState('Festività')
   const { data, reload } = useAsync(async () => {
-    const { data } = await supabase.from('closures').select('*').order('day', { ascending: false }).limit(50)
+    // dalla più vicina: ci sono già i festivi dei prossimi anni
+    const { data } = await supabase.from('closures').select('*').gte('day', isoDate()).order('day').limit(100)
     return (data as { id: string; day: string; reason: string }[]) ?? []
   })
   async function add() {
     if (!day) return toast.error('Scegli il giorno')
     const { error } = await supabase.from('closures').insert({ day, reason })
     if (error) return toast.error(errMsg(error))
-    toast.success('Chiusura aggiunta: le prenotazioni per quel giorno sono bloccate')
+    toast.success('Chiusura aggiunta: prenotazioni bloccate e scadenze di abbonamenti e tessere allungate di un giorno')
     setDay('')
     reload()
   }
@@ -452,6 +453,9 @@ function Closures() {
         <Button block icon={<CalendarOff className="size-4" />} onClick={add}>
           Aggiungi chiusura
         </Button>
+        <p className="text-xs text-muted">
+          I clienti vedono le chiusure nel calendario. Ogni chiusura (non di domenica) allunga di un giorno la scadenza di abbonamenti e tessere che la comprendono.
+        </p>
       </div>
       <div className="mt-4 space-y-2">
         {(data ?? []).map((c) => (
@@ -466,6 +470,7 @@ function Closures() {
                 if (!confirm(`Togliere la chiusura del ${fmtDate(c.day, 'd MMMM')}?`)) return
                 const { error } = await supabase.from('closures').delete().eq('id', c.id)
                 if (error) return toast.error(errMsg(error))
+                toast.success('Chiusura tolta: le scadenze sono state ricalcolate')
                 reload()
               }}
               className="text-muted hover:text-danger"

@@ -10,7 +10,7 @@ import { findMatches } from '../../lib/duplicates'
 import { useAsync } from '../../lib/hooks'
 import { periodEnd } from '../../lib/plans'
 import { errMsg, signedUrl, SUPABASE_URL, supabase } from '../../lib/supabase'
-import type { Certificate, Membership, Payment, PaymentMethod, Plan, Profile, StaffMember, WorkoutLog, WorkoutPlan } from '../../lib/types'
+import type { Certificate, Membership, Payment, PaymentMethod, Plan, Product, Profile, StaffMember, WorkoutLog, WorkoutPlan } from '../../lib/types'
 import { BadgesGrid, MeasureSheet, ProgressTab } from '../client/Training'
 import { statusBadge } from '../client/Membership'
 import { CheckinList, StaffEntryButton, type CheckinRow } from '../../components/Entries'
@@ -602,77 +602,238 @@ function EditPaymentSheet({ p, onClose, onSaved }: { p: Payment; onClose: () => 
   )
 }
 
+// Registrazione di più voci in una volta: uno o più abbonamenti + quota iscrizione, prodotti e voci libere.
+// Ogni voce resta un incasso separato (contabilità e storno come prima), il totale si somma qui.
+const toCents = (s: string) => Math.round(Number((s || '0').replace(',', '.')) * 100)
+const toEuro = (c: number) => (c / 100).toFixed(2).replace('.', ',')
+const ENROLL_FEE = 3000 // quota iscrizione una tantum
+
 function NewMembershipSheet({ open, onClose, c, onSaved }: { open: boolean; onClose: () => void; c: Profile; onSaved: () => void }) {
+  const { isFront, profile } = useAuth()
   const { data: plans } = useAsync(async () => {
     const { data } = await supabase.from('plans').select('*').eq('is_active', true).order('sort')
     return (data as Plan[]) ?? []
   })
-  const [planId, setPlanId] = useState('')
+  const { data: products } = useAsync(async () => {
+    if (!isFront) return []
+    const { data } = await supabase.from('products').select('*').eq('is_active', true).order('category').order('name')
+    return (data as Product[]) ?? []
+  }, [isFront])
+  const [planPrice, setPlanPrice] = useState<Record<string, string>>({}) // piani scelti → prezzo
+  const [fee, setFee] = useState<string | null>(null) // quota iscrizione scelta → prezzo
+  const [qty, setQty] = useState<Record<string, number>>({}) // prodotti → quantità
+  const [extras, setExtras] = useState<{ desc: string; price: string }[]>([])
   const [start, setStart] = useState(isoDate())
   const [code, setCode] = useState('')
-  const [price, setPrice] = useState('')
   const [paid, setPaid] = useState(true)
   const [method, setMethod] = useState<PaymentMethod>('cash')
   const [busy, setBusy] = useState(false)
-  const plan = plans?.find((p) => p.id === planId)
+  const chosen = (plans ?? []).filter((p) => p.id in planPrice)
+  const chosenProducts = (products ?? []).filter((p) => (qty[p.id] ?? 0) > 0)
+  const total =
+    chosen.reduce((s, p) => s + toCents(planPrice[p.id]), 0) +
+    (fee !== null ? toCents(fee) : 0) +
+    chosenProducts.reduce((s, p) => s + p.price_cents * qty[p.id], 0) +
+    extras.reduce((s, x) => s + toCents(x.price), 0)
+
+  function reset() {
+    setPlanPrice({})
+    setFee(null)
+    setQty({})
+    setExtras([])
+    setCode('')
+    setStart(isoDate())
+  }
+  function togglePlan(p: Plan) {
+    setPlanPrice((x) => {
+      const n = { ...x }
+      if (p.id in n) delete n[p.id]
+      else n[p.id] = toEuro(p.price_cents)
+      return n
+    })
+  }
+  const setQ = (id: string, v: number) => setQty((x) => ({ ...x, [id]: Math.max(0, Math.min(99, v)) }))
 
   async function applyCode() {
-    if (!code || !plan) return
+    if (!code || !chosen.length) return toast.error('Scegli prima un abbonamento')
     const { data } = await supabase.from('discount_codes').select('*').eq('code', code.trim().toUpperCase()).eq('is_active', true).maybeSingle()
     if (!data || (data.valid_until && data.valid_until < isoDate())) return toast.error('Codice non valido o scaduto')
-    const base = plan.price_cents
-    const final = data.percent ? Math.round(base * (1 - data.percent / 100)) : Math.max(0, base - (data.amount_cents ?? 0))
-    setPrice((final / 100).toFixed(2))
+    setPlanPrice((x) => {
+      const n = { ...x }
+      for (const p of chosen) n[p.id] = toEuro(data.percent ? Math.round(p.price_cents * (1 - data.percent / 100)) : Math.max(0, p.price_cents - (data.amount_cents ?? 0)))
+      return n
+    })
     toast.success(`Sconto applicato: ${data.percent ? `${data.percent}%` : euro(data.amount_cents)}`)
   }
 
   async function save() {
-    if (!plan) return toast.error('Scegli un piano')
+    const lines = chosen.length + (fee !== null ? 1 : 0) + chosenProducts.length + extras.length
+    if (!lines) return toast.error('Scegli almeno una voce')
+    const bad = [...chosen.map((p) => planPrice[p.id]), ...(fee !== null ? [fee] : []), ...extras.map((x) => x.price)].some((v) => !Number.isFinite(toCents(v)) || toCents(v) < 0)
+    if (bad || extras.some((x) => !x.desc.trim() || !toCents(x.price))) return toast.error('Controlla descrizioni e importi')
     setBusy(true)
-    const cents = Math.round(Number((price || (plan.price_cents / 100).toString()).replace(',', '.')) * 100)
-    const { data: m, error } = await supabase.from('memberships').insert({ user_id: c.id, plan_id: plan.id, plan_name: plan.name, start_date: start, price_cents: cents, discount_code: code || null }).select().single()
-    if (error) {
+    const now = new Date().toISOString()
+    const pay = (description: string, cents: number, membership_id: string | null = null) =>
+      supabase.from('payments').insert({ user_id: c.id, membership_id, description, amount_cents: cents, method, status: paid ? 'paid' : 'pending', paid_at: paid ? now : null, due_date: paid ? null : start })
+    let done = 0
+    const fail = (e: unknown) => {
       setBusy(false)
-      return toast.error(errMsg(error))
+      toast.error(`${errMsg(e)}${done ? ` (${done} voci già registrate: controlla qui sotto prima di riprovare)` : ''}`)
+      if (done) onSaved()
     }
-    await supabase.from('payments').insert({ user_id: c.id, membership_id: m.id, description: plan.name, amount_cents: cents, method, status: paid ? 'paid' : 'pending', paid_at: paid ? new Date().toISOString() : null, due_date: paid ? null : start })
-    await supabase.from('notifications').insert({ user_id: c.id, title: 'Abbonamento attivato', body: `${plan.name} dal ${fmtDate(start)}. Buon allenamento!`, kind: 'membership', link: '/app/abbonamento' })
+    for (const p of chosen) {
+      const cents = toCents(planPrice[p.id])
+      const { data: m, error } = await supabase.from('memberships').insert({ user_id: c.id, plan_id: p.id, plan_name: p.name, start_date: start, price_cents: cents, discount_code: code || null }).select().single()
+      if (error) return fail(error)
+      const r = await pay(p.name, cents, m.id)
+      if (r.error) return fail(r.error)
+      done++
+      await supabase.from('notifications').insert({ user_id: c.id, title: 'Abbonamento attivato', body: `${p.name} dal ${fmtDate(start)}${m.end_date ? `, valido fino al ${fmtDate(m.end_date)}` : ''}. Buon allenamento!`, kind: 'membership', link: '/app/abbonamento' })
+    }
+    if (fee !== null) {
+      const r = await pay('Quota iscrizione', toCents(fee))
+      if (r.error) return fail(r.error)
+      done++
+    }
+    for (const x of extras) {
+      const r = await pay(x.desc.trim().slice(0, 120), toCents(x.price))
+      if (r.error) return fail(r.error)
+      done++
+    }
+    for (const p of chosenProducts) {
+      const q = qty[p.id]
+      // pagato: è una vendita (magazzino e incassi come dalla pagina Prodotti); da pagare: resta un pagamento in sospeso
+      const r = paid
+        ? await supabase.from('sales').insert({ product_id: p.id, product_name: p.name, quantity: q, total_cents: p.price_cents * q, user_id: c.id, method, created_by: profile!.id })
+        : await pay(`${p.name}${q > 1 ? ` ×${q}` : ''}`, p.price_cents * q)
+      if (r.error) return fail(r.error)
+      await supabase.from('products').update({ stock: Math.max(0, p.stock - q) }).eq('id', p.id)
+      done++
+    }
     setBusy(false)
-    toast.success('Abbonamento attivato')
+    toast.success(`${done === 1 ? 'Registrata 1 voce' : `Registrate ${done} voci`} · ${euro(total)}`)
+    reset()
     onSaved()
     onClose()
   }
+
+  const chip = (on: boolean) => `flex items-center justify-between rounded-2xl border p-3 text-left transition ${on ? 'border-gold bg-gold/10' : 'border-line'}`
   return (
-    <Sheet open={open} onClose={onClose} title="Nuovo abbonamento" footer={<Button block size="lg" loading={busy} onClick={save}>Attiva abbonamento</Button>}>
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title="Nuovo abbonamento"
+      footer={
+        <Button block size="lg" loading={busy} onClick={save}>
+          Registra{total > 0 ? ` · ${euro(total)}` : ''}
+        </Button>
+      }
+    >
       <div className="space-y-3">
+        <p className="text-xs text-muted">Puoi scegliere più voci insieme: il totale si somma in fondo.</p>
         <div className="grid gap-2">
           {(plans ?? []).map((p) => (
-            <button key={p.id} onClick={() => { setPlanId(p.id); setPrice((p.price_cents / 100).toFixed(2)) }} className={`flex items-center justify-between rounded-2xl border p-3 text-left transition ${planId === p.id ? 'border-gold bg-gold/10' : 'border-line'}`}>
+            <button key={p.id} type="button" aria-pressed={p.id in planPrice} onClick={() => togglePlan(p)} className={chip(p.id in planPrice)}>
               <div>
                 <div className="font-semibold">{p.name}</div>
-                <div className="text-xs text-muted">{p.kind === 'entries' ? `${p.entries} ingressi` : `${p.duration_days} giorni`}</div>
+                <div className="text-xs text-muted">
+                  {p.kind === 'entries' ? `${p.entries} ingressi` : `${p.duration_days} giorni`}
+                  {p.kind === 'entries' && p.duration_days ? ` · valido ${p.duration_days % 7 ? `${p.duration_days} giorni` : `${p.duration_days / 7} settimane`}` : ''}
+                </div>
               </div>
               <div className="font-display text-2xl">{euro(p.price_cents)}</div>
             </button>
           ))}
+          <button type="button" aria-pressed={fee !== null} onClick={() => setFee(fee === null ? toEuro(ENROLL_FEE) : null)} className={chip(fee !== null)}>
+            <div>
+              <div className="font-semibold">Quota iscrizione</div>
+              <div className="text-xs text-muted">Una tantum</div>
+            </div>
+            <div className="font-display text-2xl">{euro(ENROLL_FEE)}</div>
+          </button>
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Inizio">
-            <Input type="date" value={start} onChange={(e) => setStart(e.target.value)} />
-          </Field>
-          <Field label="Prezzo €">
-            <Input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />
-          </Field>
-        </div>
-        <Field label="Codice sconto">
-          <div className="flex gap-2">
-            <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} />
-            <Button variant="outline" className="shrink-0" onClick={applyCode}>
-              Applica
-            </Button>
+
+        {!!products?.length && (
+          <div>
+            <div className="mb-1 text-sm font-semibold">Prodotti</div>
+            <div className="space-y-1">
+              {products.map((p) => (
+                <div key={p.id} className="flex items-center gap-2 text-sm">
+                  <span className="min-w-0 flex-1 truncate">
+                    {p.name} <span className="text-muted">· {euro(p.price_cents)}</span>
+                  </span>
+                  <Button size="sm" variant="ghost" aria-label={`Togli ${p.name}`} onClick={() => setQ(p.id, (qty[p.id] ?? 0) - 1)} disabled={!qty[p.id]}>
+                    −
+                  </Button>
+                  <span className="w-5 text-center tabular-nums">{qty[p.id] ?? 0}</span>
+                  <Button size="sm" variant="ghost" aria-label={`Aggiungi ${p.name}`} onClick={() => setQ(p.id, (qty[p.id] ?? 0) + 1)}>
+                    +
+                  </Button>
+                </div>
+              ))}
+            </div>
           </div>
-        </Field>
-        <Toggle label="Già pagato" desc="Altrimenti viene registrato come pagamento in sospeso" checked={paid} onChange={setPaid} />
+        )}
+
+        {extras.map((x, i) => (
+          <div key={i} className="flex items-end gap-2">
+            <div className="flex-1">
+              <Field label="Voce">
+              <Input value={x.desc} maxLength={120} placeholder="Es. Personal x5, Guantoni" onChange={(e) => setExtras(extras.map((y, j) => (j === i ? { ...y, desc: e.target.value } : y)))} />
+              </Field>
+            </div>
+            <div className="w-24">
+              <Field label="€">
+                <Input inputMode="decimal" value={x.price} onChange={(e) => setExtras(extras.map((y, j) => (j === i ? { ...y, price: e.target.value } : y)))} />
+              </Field>
+            </div>
+            <button type="button" aria-label="Togli voce" onClick={() => setExtras(extras.filter((_, j) => j !== i))} className="mb-3 text-muted hover:text-danger">
+              <Trash2 className="size-4" />
+            </button>
+          </div>
+        ))}
+        <Button size="sm" variant="outline" icon={<Plus className="size-3.5" />} onClick={() => setExtras([...extras, { desc: '', price: '' }])}>
+          Altra voce
+        </Button>
+
+        {(chosen.length > 0 || fee !== null) && (
+          <div className="space-y-2 rounded-2xl bg-white/5 p-3">
+            {chosen.map((p) => (
+              <div key={p.id} className="flex items-center gap-2 text-sm">
+                <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                <Input aria-label={`Prezzo ${p.name} in euro`} className="w-24" inputMode="decimal" value={planPrice[p.id]} onChange={(e) => setPlanPrice({ ...planPrice, [p.id]: e.target.value })} />
+              </div>
+            ))}
+            {fee !== null && (
+              <div className="flex items-center gap-2 text-sm">
+                <span className="min-w-0 flex-1">Quota iscrizione</span>
+                <Input aria-label="Prezzo quota iscrizione in euro" className="w-24" inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} />
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="flex items-center justify-between border-t border-line pt-3">
+          <span className="font-semibold">Totale</span>
+          <span className="font-display text-3xl text-gold">{euro(total)}</span>
+        </div>
+
+        {chosen.length > 0 && (
+          <>
+            <Field label="Inizio abbonamento" hint="La scadenza si calcola da qui, più i giorni di chiusura della palestra">
+              <Input type="date" value={start} onChange={(e) => setStart(e.target.value)} />
+            </Field>
+            <Field label="Codice sconto">
+              <div className="flex gap-2">
+                <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} />
+                <Button variant="outline" className="shrink-0" onClick={applyCode}>
+                  Applica
+                </Button>
+              </div>
+            </Field>
+          </>
+        )}
+        <Toggle label="Già pagato" desc="Altrimenti ogni voce resta come pagamento in sospeso" checked={paid} onChange={setPaid} />
         {paid && (
           <Field label="Metodo">
             <Select value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)}>

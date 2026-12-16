@@ -1,10 +1,11 @@
 import { Minus, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { Badge, Button, Empty, Field, Input, Loading, SectionTitle, Segmented, Sheet, Textarea, Toggle } from '../../components/ui'
+import { Badge, Button, Empty, Field, Input, Loading, SectionTitle, Segmented, Select, Sheet, Textarea, Toggle } from '../../components/ui'
 import { StaffEntryButton } from '../../components/Entries'
+import { ExpiryBadge } from '../../components/ExpiryBadge'
 import { useAuth } from '../../context/AuthContext'
-import { cardCount, euro, isoDate } from '../../lib/format'
+import { cardCount, euro, fmtDate, isoDate } from '../../lib/format'
 import { useAsync } from '../../lib/hooks'
 import { errMsg, supabase } from '../../lib/supabase'
 import type { ManualCard } from '../../lib/types'
@@ -17,6 +18,30 @@ const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(mi
 const numOrNull = (s: string) => {
   const n = Number(s.replace(',', '.'))
   return s.trim() === '' || !Number.isFinite(n) ? null : n
+}
+
+/* ================= VALIDITÀ ================= */
+
+// Carnet 12 ingressi = 5 settimane, 24 = 9 settimane dalla data di inizio; il server allunga la scadenza
+// di un giorno per ogni chiusura della palestra nel periodo (domeniche escluse, sono già chiuse).
+const VALIDITY: { days: number | null; label: string }[] = [
+  { days: null, label: 'Nessuna scadenza' },
+  { days: 35, label: '5 settimane (carnet 12)' },
+  { days: 63, label: '9 settimane (carnet 24)' },
+]
+const daysFor = (entries: number) => (entries === 12 ? 35 : entries === 24 ? 63 : null)
+
+function ValiditySelect({ value, onChange }: { value: number | null; onChange: (v: number | null) => void }) {
+  const opts = VALIDITY.some((o) => o.days === value) ? VALIDITY : [...VALIDITY, { days: value, label: `${value} giorni` }]
+  return (
+    <Select value={value ?? ''} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
+      {opts.map((o) => (
+        <option key={o.days ?? 0} value={o.days ?? ''}>
+          {o.label}
+        </option>
+      ))}
+    </Select>
+  )
 }
 
 /* ================= TESSERE DEL CLIENTE ================= */
@@ -79,6 +104,14 @@ function NewCardSheet({ open, onClose, userId, onSaved }: { open: boolean; onClo
   const [rows, setRows] = useState(12)
   const [cols, setCols] = useState(3)
   const [busy, setBusy] = useState(false)
+  const [start, setStart] = useState(isoDate())
+  const [valid, setValid] = useState<number | null>(35)
+  const total = layout === 'rows' ? rows : rows * cols
+  // la validità segue il numero di ingressi (12 → 5 settimane, 24 → 9), finché non la si sceglie a mano
+  const [validTouched, setValidTouched] = useState(false)
+  useEffect(() => {
+    if (!validTouched) setValid(daysFor(total))
+  }, [total, validTouched])
   const presets = layout === 'rows' ? [[12, 3], [24, 3], [36, 3], [16, 6]] : [[8, 8], [6, 6], [4, 3], [6, 4]]
 
   function pickLayout(l: ManualCard['layout']) {
@@ -95,7 +128,7 @@ function NewCardSheet({ open, onClose, userId, onSaved }: { open: boolean; onClo
         ? [Array.from({ length: k }, (_, j) => ROW_HEADER[j] ?? ''), ...Array.from({ length: r }, () => Array(k).fill(''))]
         : Array.from({ length: r }, () => Array(k).fill(''))
     setBusy(true)
-    const { error } = await supabase.from('manual_cards').insert({ user_id: userId, title: title.trim() || 'Tessera ingressi', layout, cells })
+    const { error } = await supabase.from('manual_cards').insert({ user_id: userId, title: title.trim() || 'Tessera ingressi', layout, cells, starts_on: start || isoDate(), valid_days: valid })
     setBusy(false)
     if (error) return toast.error(errMsg(error))
     onClose()
@@ -140,6 +173,15 @@ function NewCardSheet({ open, onClose, userId, onSaved }: { open: boolean; onClo
           </Field>
         </div>
         <p className="text-xs text-muted">Righe e colonne si possono aggiungere o togliere anche dopo.</p>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Inizio">
+            <Input type="date" value={start} onChange={(e) => setStart(e.target.value)} />
+          </Field>
+          <Field label="Validità">
+            <ValiditySelect value={valid} onChange={(v) => { setValidTouched(true); setValid(v) }} />
+          </Field>
+        </div>
+        {valid && <p className="text-xs text-muted">La scadenza si allunga da sola per i giorni di chiusura della palestra.</p>}
       </div>
     </Sheet>
   )
@@ -147,10 +189,11 @@ function NewCardSheet({ open, onClose, userId, onSaved }: { open: boolean; onClo
 
 /* ================= TESSERA ================= */
 
-type Draft = Pick<ManualCard, 'title' | 'cells' | 'completed' | 'paid' | 'paid_on' | 'amount_cents' | 'notes'>
+type Draft = Pick<ManualCard, 'title' | 'cells' | 'completed' | 'paid' | 'paid_on' | 'amount_cents' | 'notes' | 'starts_on' | 'valid_days'>
 
 function CardEditor({ card, canDelete, onDeleted }: { card: ManualCard; canDelete: boolean; onDeleted: () => void }) {
-  const [d, setD] = useState<Draft>({ title: card.title, cells: card.cells, completed: card.completed, paid: card.paid, paid_on: card.paid_on, amount_cents: card.amount_cents, notes: card.notes })
+  const [d, setD] = useState<Draft>({ title: card.title, cells: card.cells, completed: card.completed, paid: card.paid, paid_on: card.paid_on, amount_cents: card.amount_cents, notes: card.notes, starts_on: card.starts_on, valid_days: card.valid_days })
+  const [expires, setExpires] = useState(card.expires_on)
   const [amount, setAmount] = useState(card.amount_cents != null ? String(card.amount_cents / 100).replace('.', ',') : '')
   const [state, setState] = useState<'saved' | 'dirty' | 'saving' | 'error'>('saved')
   const first = useRef(true)
@@ -171,8 +214,11 @@ function CardEditor({ card, canDelete, onDeleted }: { card: ManualCard; canDelet
       pending.current = null
       if (!Object.keys(diff).length) return setState('saved')
       setState('saving')
-      const { error } = await supabase.from('manual_cards').update(diff).eq('id', card.id)
-      if (!error) saved.current = d
+      const { data: row, error } = await supabase.from('manual_cards').update(diff).eq('id', card.id).select('expires_on').single()
+      if (!error) {
+        saved.current = d
+        setExpires(row.expires_on)
+      }
       if (error) toast.error(errMsg(error))
       setState(error ? 'error' : 'saved')
     }, 700)
@@ -232,6 +278,7 @@ function CardEditor({ card, canDelete, onDeleted }: { card: ManualCard; canDelet
         <span className="text-sm">
           Ingressi <strong className="text-gold">{n.used}</strong> / {n.total}
         </span>
+        {expires && !d.completed && <ExpiryBadge date={expires} />}
       </div>
 
       <div className="overflow-x-auto rounded-xl border border-line">
@@ -295,6 +342,14 @@ function CardEditor({ card, canDelete, onDeleted }: { card: ManualCard; canDelet
             </Field>
           </div>
         )}
+        <div className="grid grid-cols-2 gap-3 pb-2">
+          <Field label="Inizio">
+            <Input type="date" value={d.starts_on ?? ''} onChange={(e) => e.target.value && patch({ starts_on: e.target.value })} />
+          </Field>
+          <Field label="Validità" hint={expires ? `Scade il ${fmtDate(expires)}` : undefined}>
+            <ValiditySelect value={d.valid_days} onChange={(v) => patch({ valid_days: v })} />
+          </Field>
+        </div>
         <Toggle checked={d.completed} onChange={(v) => patch({ completed: v })} label="Conclusa" desc="Tutti gli ingressi usati o tessera chiusa" />
         <Field label="Note">
           <Textarea rows={2} maxLength={1000} value={d.notes ?? ''} onChange={(e) => patch({ notes: e.target.value || null })} />
@@ -328,3 +383,4 @@ function SizeBtn({ label, onAdd, onRemove }: { label: string; onAdd: () => void;
     </span>
   )
 }
+
