@@ -1,9 +1,9 @@
 import { m } from 'motion/react'
-import { CalendarCheck, CheckCircle2, ClipboardList, FileHeart, PauseCircle, Plus, Receipt, Send, StickyNote, Trash2, Users, ChevronRight } from 'lucide-react'
+import { CalendarCheck, CheckCircle2, ClipboardList, FileHeart, PauseCircle, Plus, Receipt, Send, StickyNote, Trash2, Users, ChevronRight, Pencil } from 'lucide-react'
 import { lazy, Suspense, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { Avatar, Badge, Button, Card, Empty, Field, Input, Loading, PageHeader, SectionTitle, Segmented, Select, Sheet, Toggle } from '../../components/ui'
+import { Avatar, Badge, Button, Card, Empty, Field, Input, Loading, PageHeader, SaveDelete, SectionTitle, Segmented, Select, Sheet, Toggle } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
 import { bookingLabel, euro, fmtDate, fmtRelative, fullName, isoDate, methodLabel, roleLabel } from '../../lib/format'
 import { findMatches } from '../../lib/duplicates'
@@ -345,9 +345,7 @@ function MembershipTab({ c }: { c: Profile }) {
   const [addM, setAddM] = useState(false)
   const [addP, setAddP] = useState<Membership | null | 'free'>(null)
   const [suspend, setSuspend] = useState<Membership | null>(null)
-  const [voiding, setVoiding] = useState<Payment | null>(null)
-  const [voidReason, setVoidReason] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [editing, setEditing] = useState<Payment | null>(null)
   // abbonamento sbagliato: si elimina; gli incassi già registrati restano nello storico pagamenti (contabilità),
   // i pagamenti ancora da incassare di quell'abbonamento invece spariscono con lui
   async function delMembership(m: Membership) {
@@ -359,23 +357,6 @@ function MembershipTab({ c }: { c: Profile }) {
     const { error } = await supabase.from('memberships').delete().eq('id', m.id)
     if (error) return toast.error(errMsg(error))
     toast.success('Abbonamento eliminato')
-    reload()
-  }
-  async function delPending(p: Payment) {
-    if (!confirm(`Eliminare il pagamento da incassare "${p.description}" di ${euro(p.amount_cents)}? Il cliente non riceverà più solleciti.`)) return
-    const { error } = await supabase.from('payments').delete().eq('id', p.id)
-    if (error) return toast.error(errMsg(error))
-    reload()
-  }
-  async function voidPayment() {
-    if (!voiding) return
-    setBusy(true)
-    const { error } = await supabase.from('payments').update({ voided_at: new Date().toISOString(), void_reason: voidReason.trim() || null }).eq('id', voiding.id)
-    setBusy(false)
-    if (error) return toast.error(errMsg(error))
-    toast.success('Incasso annullato: resta nello storico ma non conta più negli incassi')
-    setVoiding(null)
-    setVoidReason('')
     reload()
   }
   const { data, loading, reload } = useAsync(async () => {
@@ -452,18 +433,21 @@ function MembershipTab({ c }: { c: Profile }) {
             </div>
             <div className={`font-display text-xl ${p.voided_at ? 'text-muted line-through' : ''}`}>{euro(p.amount_cents)}</div>
             {p.voided_at ? (
-              <Badge tone="red">Annullato</Badge>
+              <>
+                <Badge tone="red">Annullato</Badge>
+                <IconBtnEdit label={`Dettagli ${p.description}`} onClick={() => setEditing(p)} />
+              </>
             ) : p.status === 'pending' ? (
               <>
                 <Button size="sm" onClick={async () => { const { error } = await supabase.from('payments').update({ status: 'paid', paid_at: new Date().toISOString() }).eq('id', p.id); if (error) return toast.error(errMsg(error)); toast.success('Segnato come pagato'); reload() }}>
                   Incassa
                 </Button>
-                <IconBtnDanger label="Elimina pagamento da incassare" onClick={() => delPending(p)} />
+                <IconBtnEdit label={`Modifica o elimina ${p.description}`} onClick={() => setEditing(p)} />
               </>
             ) : (
               <>
                 <Badge tone="green">Pagato</Badge>
-                <IconBtnDanger label="Annulla incasso" onClick={() => setVoiding(p)} />
+                <IconBtnEdit label={`Modifica, annulla o elimina ${p.description}`} onClick={() => setEditing(p)} />
               </>
             )}
           </div>
@@ -472,24 +456,16 @@ function MembershipTab({ c }: { c: Profile }) {
       <NewMembershipSheet open={addM} onClose={() => setAddM(false)} c={c} onSaved={reload} />
       <PaymentSheet target={addP} onClose={() => setAddP(null)} c={c} onSaved={reload} />
       <SuspendSheet m={suspend} onClose={() => setSuspend(null)} onSaved={reload} />
-      <Sheet
-        open={!!voiding}
-        onClose={() => setVoiding(null)}
-        title="Annulla incasso"
-        footer={
-          <Button block size="lg" variant="danger" loading={busy} onClick={voidPayment}>
-            Annulla incasso di {voiding ? euro(voiding.amount_cents) : ''}
-          </Button>
-        }
-      >
-        <p className="text-sm text-cream/80">
-          "{voiding?.description}" del {fmtDate(voiding?.paid_at)}. Per la contabilità non si cancella: resta nello storico come annullato (ricevuta n. {voiding?.receipt_number}) e non conta più negli incassi. Non si può ripristinare.
-        </p>
-        <Field label="Motivo (facoltativo)">
-          <Input maxLength={300} value={voidReason} onChange={(e) => setVoidReason(e.target.value)} placeholder="Es. registrato due volte, rimborsato" />
-        </Field>
-      </Sheet>
+      {editing && <EditPaymentSheet p={editing} onClose={() => setEditing(null)} onSaved={reload} />}
     </div>
+  )
+}
+
+function IconBtnEdit({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" aria-label={label} title={label} onClick={onClick} className="grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-white/5 hover:text-cream">
+      <Pencil className="size-4" />
+    </button>
   )
 }
 
@@ -498,6 +474,131 @@ function IconBtnDanger({ label, onClick }: { label: string; onClick: () => void 
     <button type="button" aria-label={label} title={label} onClick={onClick} className="grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-white/5 hover:text-danger">
       <Trash2 className="size-4" />
     </button>
+  )
+}
+
+// Un pagamento registrato: si corregge (descrizione, importo, metodo, data).
+// Se i soldi sono stati restituiti si ANNULLA (resta barrato nello storico).
+// Se è stato inserito per sbaglio: da incassare lo elimina chiunque in reception, già incassato solo il gestore
+// (una copia resta comunque nel registro attività).
+function EditPaymentSheet({ p, onClose, onSaved }: { p: Payment; onClose: () => void; onSaved: () => void }) {
+  const { isAdmin } = useAuth()
+  const paid = p.status === 'paid'
+  const [desc, setDesc] = useState(p.description)
+  const [amount, setAmount] = useState(String(p.amount_cents / 100).replace('.', ','))
+  const [method, setMethod] = useState<PaymentMethod>(p.method)
+  const [day, setDay] = useState((paid ? p.paid_at?.slice(0, 10) : p.due_date) ?? '')
+  const [reason, setReason] = useState('')
+  const [mode, setMode] = useState<'edit' | 'void'>('edit')
+  const [busy, setBusy] = useState(false)
+  const voided = !!p.voided_at
+  const done = (msg: string) => {
+    toast.success(msg)
+    onSaved()
+    onClose()
+  }
+  async function save() {
+    const cents = Math.round(Number(amount.replace(',', '.')) * 100)
+    if (!desc.trim()) return toast.error('Scrivi una descrizione')
+    if (!Number.isFinite(cents) || cents <= 0) return toast.error('Importo non valido')
+    if (paid && !day) return toast.error('Scegli la data di incasso')
+    setBusy(true)
+    // la data di incasso tiene l'ora di mezzogiorno: così resta nello stesso giorno in Italia
+    const patch = paid ? { description: desc.trim(), amount_cents: cents, method, paid_at: day === p.paid_at?.slice(0, 10) ? p.paid_at : `${day}T12:00:00` } : { description: desc.trim(), amount_cents: cents, method, due_date: day || null }
+    const { error } = await supabase.from('payments').update(patch).eq('id', p.id)
+    setBusy(false)
+    if (error) return toast.error(errMsg(error))
+    done('Pagamento corretto')
+  }
+  async function voidIt() {
+    setBusy(true)
+    const { error } = await supabase.from('payments').update({ voided_at: new Date().toISOString(), void_reason: reason.trim() || null }).eq('id', p.id)
+    setBusy(false)
+    if (error) return toast.error(errMsg(error))
+    done('Incasso annullato: resta nello storico ma non conta più')
+  }
+  async function del() {
+    const msg = paid
+      ? `Eliminare del tutto "${p.description}" di ${euro(p.amount_cents)}? Usalo solo se è stato inserito per sbaglio: sparisce da incassi e storico (resta una copia nel registro attività). Se invece hai restituito i soldi, usa "Annulla incasso".`
+      : `Eliminare "${p.description}" di ${euro(p.amount_cents)} da incassare? Il cliente non riceverà più solleciti.`
+    if (!confirm(msg)) return
+    setBusy(true)
+    const { error, count } = await supabase.from('payments').delete({ count: 'exact' }).eq('id', p.id)
+    setBusy(false)
+    if (error) return toast.error(errMsg(error))
+    if (!count) return toast.error('Non autorizzato: un incasso già registrato lo elimina solo il gestore')
+    done('Pagamento eliminato')
+  }
+  const canDelete = !paid || isAdmin
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={voided ? 'Incasso annullato' : mode === 'void' ? 'Annulla incasso' : paid ? 'Modifica incasso' : 'Modifica pagamento da incassare'}
+      footer={
+        voided ? (
+          isAdmin ? (
+            <Button block size="lg" variant="danger" loading={busy} icon={<Trash2 className="size-4" />} onClick={del}>
+              Elimina del tutto
+            </Button>
+          ) : undefined
+        ) : mode === 'void' ? (
+          <Button block size="lg" variant="danger" loading={busy} onClick={voidIt}>
+            Annulla incasso di {euro(p.amount_cents)}
+          </Button>
+        ) : (
+          <SaveDelete onSave={save} onDelete={canDelete ? del : undefined} label="Elimina pagamento" busy={busy} />
+        )
+      }
+    >
+      {voided ? (
+        <p className="text-sm text-cream/80">
+          "{p.description}" di {euro(p.amount_cents)}, annullato il {fmtDate(p.voided_at)}
+          {p.void_reason ? `: ${p.void_reason}` : ''}. Non conta negli incassi e non si modifica.
+        </p>
+      ) : mode === 'void' ? (
+        <>
+          <p className="text-sm text-cream/80">
+            Per quando hai restituito i soldi: l'incasso resta nello storico barrato (ricevuta n. {p.receipt_number}) e non conta più negli incassi. Non si può ripristinare.
+          </p>
+          <Field label="Motivo (facoltativo)">
+            <Input maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Es. rimborsato, abbonamento disdetto" />
+          </Field>
+          <Button variant="ghost" block onClick={() => setMode('edit')}>
+            Torna alla modifica
+          </Button>
+        </>
+      ) : (
+        <div className="space-y-3">
+          <Field label="Descrizione">
+            <Input maxLength={120} value={desc} onChange={(e) => setDesc(e.target.value)} />
+          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Importo €">
+              <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            </Field>
+            <Field label="Metodo">
+              <Select value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)}>
+                {Object.entries(methodLabel).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+          <Field label={paid ? 'Data di incasso' : 'Scadenza'}>
+            <Input type="date" value={day} onChange={(e) => setDay(e.target.value)} />
+          </Field>
+          {paid && (
+            <Button variant="ghost" block onClick={() => setMode('void')}>
+              Ho restituito i soldi: annulla incasso
+            </Button>
+          )}
+          {paid && !isAdmin && <p className="text-xs text-muted">Un incasso registrato per errore lo elimina solo il gestore.</p>}
+        </div>
+      )}
+    </Sheet>
   )
 }
 
