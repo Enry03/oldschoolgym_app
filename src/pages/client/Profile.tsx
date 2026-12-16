@@ -69,7 +69,14 @@ export default function Profile() {
 
   return (
     <div>
-      <PageHeader title="Profilo" />
+      <PageHeader
+        title="Profilo"
+        right={
+          <Button size="sm" variant="ghost" icon={<LogOut className="size-4" />} onClick={async () => { await signOut(); nav('/') }}>
+            Esci
+          </Button>
+        }
+      />
       <m.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="card flex items-center gap-4 p-5">
         <label className="relative cursor-pointer">
           <Avatar p={profile} size={64} />
@@ -123,7 +130,7 @@ export default function Profile() {
   )
 }
 
-function EditSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function EditSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { profile, refreshProfile } = useAuth()
   const [f, setF] = useState({ first_name: '', last_name: '', phone: '', birth_date: '', gender: '' })
   const [busy, setBusy] = useState(false)
@@ -225,7 +232,7 @@ function PrivacySheet({ open, onClose }: { open: boolean; onClose: () => void })
   )
 }
 
-function DeleteSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function DeleteSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { signOut } = useAuth()
   const nav = useNavigate()
   const [confirm, setConfirm] = useState('')

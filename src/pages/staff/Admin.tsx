@@ -1,13 +1,14 @@
 import { format } from 'date-fns'
 import { m } from 'motion/react'
-import { BarChart3, ChevronRight, ClipboardList, Download, History, Megaphone, MessageCircle, Package, Phone, Plus, ScanLine, Settings, Share2, ShoppingBag, Tablet, Tag, Trash2, Undo2, UserPlus, Users } from 'lucide-react'
+import { BarChart3, ChevronRight, ClipboardList, Download, History, LogOut, Megaphone, MessageCircle, Pencil, Package, Phone, Plus, ScanLine, Settings, Share2, ShoppingBag, Tablet, Tag, Trash2, Undo2, UserPlus, Users } from 'lucide-react'
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { Badge, Button, Card, Empty, Field, Input, Loading, PageHeader, SaveDelete, SectionTitle, Segmented, Select, Sheet, Skeleton, Stat, Textarea, Toggle } from '../../components/ui'
+import { Avatar, Badge, Button, Card, Empty, Field, Input, Loading, PageHeader, SaveDelete, SectionTitle, Segmented, Select, Sheet, Skeleton, Stat, Textarea, Toggle } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
 import { CLIENT_PREVIEW } from '../../layouts/Layouts'
-import { downloadCsv, euro, fmtDate, fmtRelative, isoDate, methodLabel, whatsappShareUrl } from '../../lib/format'
+import { downloadCsv, euro, fmtDate, fmtRelative, fullName, isoDate, methodLabel, roleLabel, whatsappShareUrl } from '../../lib/format'
+import { DeleteSheet, EditSheet } from '../client/Profile'
 import { useAsync } from '../../lib/hooks'
 import { errMsg, supabase } from '../../lib/supabase'
 import type { Announcement, GymSettings, Lead, PaymentMethod, Plan, Product } from '../../lib/types'
@@ -16,7 +17,10 @@ const Charts = lazy(() => import('../../components/Charts'))
 
 /* ================= MENU ALTRO ================= */
 export function More() {
-  const { isFront, isAdmin } = useAuth()
+  const { isFront, isAdmin, profile, signOut } = useAuth()
+  const nav = useNavigate()
+  const [edit, setEdit] = useState(false)
+  const [del, setDel] = useState(false)
   const items = [
     { to: '/staff/checkin', icon: ScanLine, label: 'Check-in QR', show: true },
     { to: '/staff/tablet', icon: Tablet, label: 'QR ingresso e tablet', show: isAdmin },
@@ -35,6 +39,27 @@ export function More() {
   return (
     <div>
       <PageHeader title="Altro" kicker="Strumenti di gestione" />
+      {/* Il mio account: sul telefono il menu laterale non c'è, quindi Esci ed Elimina stanno qui */}
+            <Card className="mb-6 space-y-3">
+        <div className="flex items-center gap-3">
+          <Avatar p={profile} size={44} />
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-semibold">{fullName(profile)}</div>
+            <div className="truncate text-xs text-muted">{profile?.email} · {roleLabel[profile?.role ?? 'client']}</div>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <Button variant="ghost" icon={<Pencil className="size-4" />} onClick={() => setEdit(true)}>
+            Modifica
+          </Button>
+          <Button variant="ghost" icon={<LogOut className="size-4" />} onClick={async () => { await signOut(); nav('/') }}>
+            Esci
+          </Button>
+        </div>
+        <Button variant="danger" block icon={<Trash2 className="size-4" />} onClick={() => setDel(true)}>
+          Elimina il mio account
+        </Button>
+      </Card>
       <div className="grid gap-2 sm:grid-cols-2">
         {items.map((it, i) => (
           <m.div key={it.to} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0, transition: { delay: i * 0.03 } }}>
@@ -48,6 +73,9 @@ export function More() {
           </m.div>
         ))}
       </div>
+
+      <EditSheet open={edit} onClose={() => setEdit(false)} />
+      <DeleteSheet open={del} onClose={() => setDel(false)} />
     </div>
   )
 }
