@@ -47,7 +47,7 @@ export function Login() {
 
   // lo staff entra sempre nel pannello: la vista cliente si apre solo dal pulsante apposito
   const from = loc.state?.from
-  if (session && profile) return <Navigate to={isStaff ? (from?.startsWith('/staff') ? from : '/staff') : (from ?? '/app')} replace />
+  if (session && profile) return <Navigate to={isStaff ? (from?.startsWith('/staff') || from?.startsWith('/app/entra?') ? from : '/staff') : (from ?? '/app')} replace />
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()

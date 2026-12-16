@@ -320,7 +320,11 @@ export function ClientLayout() {
   const asked = new URLSearchParams(loc.search).get('anteprima') === '1'
   if (asked) setPreview(true)
   usePrefetch([() => import('../pages/client/Home'), () => import('../pages/client/Calendar'), () => import('../pages/client/Training'), () => import('../pages/client/Enter'), () => import('../pages/client/Profile')])
-  if (isStaff && !asked && !previewOn()) return <Navigate to="/staff" replace />
+  if (isStaff && !asked && !previewOn()) {
+    // lo staff che inquadra il QR al muro con la fotocamera finisce nel Check-in, dove gli si dice se il QR è quello giusto
+    const q = loc.pathname.startsWith('/app/entra') ? new URLSearchParams(loc.search).get('q') : null
+    return <Navigate to={q ? `/staff/checkin?qr=${encodeURIComponent(q)}` : '/staff'} replace />
+  }
   return (
     <div className="relative mx-auto min-h-dvh max-w-lg">
       <main className="safe-top relative z-10 px-5 pb-36 pt-5">
