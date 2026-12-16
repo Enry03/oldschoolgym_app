@@ -6,6 +6,7 @@ import { useAuth } from '../../context/AuthContext'
 import { cardCount, daysUntil, euro, fmtDate, fullName, methodLabel } from '../../lib/format'
 import { useAsync } from '../../lib/hooks'
 import { supabase } from '../../lib/supabase'
+import { ExpiryBadge } from '../../components/ExpiryBadge'
 import type { ManualCard, Membership, Payment, Plan } from '../../lib/types'
 
 export const statusBadge = (m: Membership) => {
@@ -63,6 +64,9 @@ export default function MembershipPage() {
             <span className="text-sm text-cream/80">{fullName(profile)}</span>
             {statusBadge(current)}
           </div>
+          {current.valid_days != null && current.status === 'active' && (
+            <p className="relative mt-3 text-xs text-muted">La scadenza tiene già conto dei giorni di chiusura della palestra (li vedi nel calendario).</p>
+          )}
           {current.status === 'suspended' && current.suspended_from && (
             <p className="relative mt-3 text-xs text-white/70">
               Sospeso dal {fmtDate(current.suspended_from)} al {fmtDate(current.suspended_to)}: la scadenza è stata posticipata.
@@ -190,10 +194,16 @@ function CardView({ card }: { card: ManualCard }) {
         <span className="min-w-0 flex-1 truncate font-semibold">{card.title}</span>
         <Badge tone={card.paid ? 'green' : 'red'}>{card.paid ? 'Pagata' : 'Da pagare'}</Badge>
         {card.completed && <Badge tone="blue">Conclusa</Badge>}
+        {card.expires_on && !card.completed && <ExpiryBadge date={card.expires_on} />}
       </div>
       <div className="mb-3 text-sm">
         Ingressi <strong className="text-gold">{n.used}</strong> / {n.total}
         {card.paid && card.amount_cents != null && <span className="text-muted"> · {euro(card.amount_cents)}</span>}
+        {card.expires_on && !card.completed && (
+          <div className="mt-1 text-xs text-muted">
+            Valida dal {fmtDate(card.starts_on)} al {fmtDate(card.expires_on)}: i giorni di chiusura della palestra sono già aggiunti.
+          </div>
+        )}
       </div>
       <div className="overflow-x-auto rounded-xl border border-line">
         <table className="w-full text-sm">

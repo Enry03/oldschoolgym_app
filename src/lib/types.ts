@@ -83,6 +83,8 @@ export interface Membership {
   start_date: string
   end_date: string | null
   entries_left: number | null
+  /** giorni di validità dall'inizio: end_date la ricalcola il server con chiusure e sospensioni */
+  valid_days?: number | null
   status: 'active' | 'suspended' | 'expired' | 'cancelled'
   suspended_from: string | null
   suspended_to: string | null
@@ -358,6 +360,10 @@ export interface ManualCard {
   paid_on: string | null
   amount_cents: number | null
   notes: string | null
+  /** inizio validità; valid_days null = nessuna scadenza; expires_on calcolata dal server (con le chiusure) */
+  starts_on: string | null
+  valid_days: number | null
+  expires_on: string | null
   created_at: string
   updated_at: string
 }

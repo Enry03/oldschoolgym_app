@@ -30,7 +30,7 @@ export default function ClientCalendar() {
   })
 
   const { data: closures } = useAsync(async () => {
-    const { data } = await supabase.from('closures').select('day, reason').gte('day', format(new Date(), 'yyyy-MM-dd'))
+    const { data } = await supabase.from('closures').select('day, reason').gte('day', format(new Date(), 'yyyy-MM-dd')).order('day')
     return (data as { day: string; reason: string }[]) ?? []
   })
 
@@ -73,11 +73,12 @@ export default function ClientCalendar() {
           {days.map((d) => {
             const active = isSameDay(d, day)
             const has = (data ?? []).some((s) => isSameDay(new Date(s.starts_at), d))
+            const closed = closures?.some((c) => c.day === format(d, 'yyyy-MM-dd'))
             return (
-              <button key={d.toISOString()} onClick={() => setDay(d)} className={`relative flex w-14 shrink-0 flex-col items-center rounded-2xl py-2.5 transition ${active ? 'text-ink' : 'bg-surface/60 text-cream'}`}>
+              <button key={d.toISOString()} onClick={() => setDay(d)} aria-label={closed ? `${format(d, 'EEEE d MMMM', { locale: it })}, palestra chiusa` : undefined} className={`relative flex w-14 shrink-0 flex-col items-center rounded-2xl py-2.5 transition ${active ? 'text-ink' : 'bg-surface/60 text-cream'}`}>
                 {active && <m.span layoutId="day-pill" className="absolute inset-0 rounded-2xl bg-gold" transition={{ type: 'spring', stiffness: 500, damping: 36 }} />}
                 <span className="relative text-[10px] font-medium opacity-70">{format(d, 'EEE', { locale: it })}</span>
-                <span className="relative font-display text-2xl leading-tight">{format(d, 'd')}</span>
+                <span className={`relative font-display text-2xl leading-tight ${closed && !active ? 'text-danger' : ''}`}>{format(d, 'd')}</span>
                 <span className={`relative size-1.5 rounded-full ${has ? (active ? 'bg-ink' : 'bg-gold') : 'bg-transparent'}`} />
               </button>
             )
@@ -103,6 +104,20 @@ export default function ClientCalendar() {
         </div>
       )}
       {filter !== 'mine' && !closure && hours?.open && <VisitPicker day={day} />}
+      {filter !== 'mine' && !!closures?.length && (
+        <details className="mt-3 rounded-2xl bg-surface/60 px-4 py-3 text-sm">
+          <summary className="cursor-pointer font-semibold">Giorni di chiusura</summary>
+          <ul className="mt-2 space-y-1">
+            {closures.slice(0, 12).map((c) => (
+              <li key={c.day} className="flex justify-between gap-3">
+                <span className="capitalize">{format(new Date(`${c.day}T12:00:00`), 'EEE d MMMM', { locale: it })}</span>
+                <span className="text-muted">{c.reason}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs text-muted">La scadenza dell'abbonamento si allunga da sola per questi giorni.</p>
+        </details>
+      )}
 
       <div className="mt-4 space-y-3">
         {loading ? (
