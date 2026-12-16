@@ -5,33 +5,64 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Avatar, Badge, Button, Chips, Empty, Field, Input, Loading, PageHeader, Select, Sheet, Textarea, Toggle } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
-import { daysUntil, downloadCsv, fmtDate, fullName, isoDate, roleLabel } from '../../lib/format'
+import { cardCount, daysUntil, downloadCsv, euro, fmtDate, fmtRelative, fullName, isoDate, roleLabel } from '../../lib/format'
 import { findMatches } from '../../lib/duplicates'
 import { useAsync } from '../../lib/hooks'
 import { errMsg, SUPABASE_URL, supabase } from '../../lib/supabase'
-import type { Certificate, Membership, Profile } from '../../lib/types'
+import type { Certificate, ManualCard, Membership, Profile } from '../../lib/types'
 
 type Filter = 'tutti' | 'attivi' | 'scaduti' | 'scadenza' | 'certificato' | 'staff' | 'attesa'
+
+type CardLite = Pick<ManualCard, 'user_id' | 'title' | 'layout' | 'cells' | 'completed' | 'paid' | 'amount_cents' | 'created_at'>
 
 export interface ClientRow extends Profile {
   membership?: Membership
   cert?: Certificate
+  /** tessera ingressi aperta più recente (o l'ultima, se sono tutte concluse) */
+  card?: CardLite & { used: number; total: number; open: boolean }
+  /** pagamenti ancora da incassare */
+  due_cents: number
+  last_entry?: string
+  /** può entrare: abbonamento attivo o tessera aperta con ingressi liberi */
+  active: boolean
 }
 
 export function useClients() {
   return useAsync(async () => {
-    const [p, m, c] = await Promise.all([
+    const since = new Date(Date.now() - 180 * 86400000).toISOString()
+    const [p, m, c, k, pay, ck] = await Promise.all([
       supabase.from('profiles').select('*').order('first_name'),
       supabase.from('memberships').select('*').order('end_date', { ascending: false, nullsFirst: true }),
       supabase.from('medical_certificates').select('*').order('expires_on', { ascending: false }),
+      supabase.from('manual_cards').select('user_id, title, layout, cells, completed, paid, amount_cents, created_at').order('created_at', { ascending: false }),
+      supabase.from('payments').select('user_id, amount_cents').eq('status', 'pending'),
+      supabase.from('checkins').select('user_id, checked_at').eq('allowed', true).gte('checked_at', since).order('checked_at', { ascending: false }).limit(5000),
     ])
     const ms = (m.data as Membership[]) ?? []
     const cs = (c.data as Certificate[]) ?? []
-    return ((p.data as Profile[]) ?? []).map((x) => ({
-      ...x,
-      membership: ms.find((y) => y.user_id === x.id && y.status === 'active') ?? ms.find((y) => y.user_id === x.id),
-      cert: cs.find((y) => y.user_id === x.id),
-    })) as ClientRow[]
+    const ks = ((k.data as CardLite[]) ?? []).map((x) => {
+      const n = cardCount(x)
+      return { ...x, ...n, open: !x.completed && n.used < n.total }
+    })
+    const due = new Map<string, number>()
+    ;((pay.data as { user_id: string; amount_cents: number }[]) ?? []).forEach((x) => due.set(x.user_id, (due.get(x.user_id) ?? 0) + x.amount_cents))
+    const last = new Map<string, string>()
+    ;((ck.data as { user_id: string; checked_at: string }[]) ?? []).forEach((x) => !last.has(x.user_id) && last.set(x.user_id, x.checked_at))
+    return ((p.data as Profile[]) ?? []).map((x) => {
+      const membership = ms.find((y) => y.user_id === x.id && y.status === 'active') ?? ms.find((y) => y.user_id === x.id)
+      const card = ks.find((y) => y.user_id === x.id && y.open) ?? ks.find((y) => y.user_id === x.id)
+      // le tessere non pagate con un prezzo contano anche loro come "da pagare"
+      const cardDue = ks.filter((y) => y.user_id === x.id && !y.paid && (y.amount_cents ?? 0) > 0).reduce((a, y) => a + (y.amount_cents ?? 0), 0)
+      return {
+        ...x,
+        membership,
+        cert: cs.find((y) => y.user_id === x.id),
+        card,
+        due_cents: (due.get(x.id) ?? 0) + cardDue,
+        last_entry: last.get(x.id),
+        active: isActive(membership) || !!card?.open,
+      }
+    }) as ClientRow[]
   })
 }
 
@@ -56,8 +87,8 @@ export default function Clients() {
         if (c.approval_status === 'approved') return false
       } else if (c.approval_status !== 'approved') return false
       if (profile?.role === 'trainer' && filter !== 'staff' && c.trainer_id !== profile.id) return false
-      if (filter === 'attivi' && !isActive(c.membership)) return false
-      if (filter === 'scaduti' && isActive(c.membership)) return false
+      if (filter === 'attivi' && !c.active) return false
+      if (filter === 'scaduti' && c.active) return false
       if (filter === 'scadenza') {
         const d = daysUntil(c.membership?.end_date)
         if (!isActive(c.membership) || d === null || d > 7) return false
@@ -83,6 +114,9 @@ export default function Clients() {
         App: c.offline ? 'No' : 'Sì',
         Abbonamento: c.membership?.plan_name,
         Scadenza: c.membership?.end_date,
+        Tessera: c.card ? `${c.card.used}/${c.card.total}${c.card.paid ? '' : ' da pagare'}` : '',
+        'Da pagare €': c.due_cents ? (c.due_cents / 100).toFixed(2).replace('.', ',') : '',
+        'Ultimo ingresso': c.last_entry?.slice(0, 10),
         'Certificato fino al': c.cert?.expires_on,
         Marketing: c.consent_marketing ? 'Sì' : 'No',
         Iscritto: c.created_at.slice(0, 10),
@@ -140,14 +174,36 @@ export default function Clients() {
                   <Avatar p={c} size={46} />
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-semibold">{fullName(c)}</div>
-                    <div className="truncate text-xs text-muted">{c.role !== 'client' ? roleLabel[c.role] : c.membership ? `${c.membership.plan_name}${c.membership.end_date ? ` · fino al ${fmtDate(c.membership.end_date, 'd/M')}` : ''}` : 'Nessun abbonamento'}</div>
+                    {c.role !== 'client' ? (
+                      <div className="truncate text-xs text-muted">{roleLabel[c.role]}</div>
+                    ) : (
+                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted">
+                        {isActive(c.membership) ? (
+                          <span className="text-cream/90">
+                            {c.membership!.plan_name}
+                            {c.membership!.entries_left != null ? ` · ${c.membership!.entries_left} ingressi` : ''}
+                            {c.membership!.end_date ? ` · fino al ${fmtDate(c.membership!.end_date, 'd/M')}` : ''}
+                          </span>
+                        ) : (
+                          !c.card?.open && <span>{c.membership ? `${c.membership.plan_name} scaduto` : 'Nessun abbonamento'}</span>
+                        )}
+                        {c.card && (c.card.open || !isActive(c.membership)) && (
+                          <span className={c.card.open ? 'text-cream/90' : ''}>
+                            {c.card.open ? `Tessera ${c.card.used}/${c.card.total}` : 'Tessera finita'}
+                            {!c.card.paid && <span className="text-danger"> · da pagare</span>}
+                          </span>
+                        )}
+                        {c.due_cents > 0 && <span className="text-danger">Deve {euro(c.due_cents)}</span>}
+                        <span>{c.last_entry ? `Entrato ${fmtRelative(c.last_entry)}` : 'Nessun ingresso recente'}</span>
+                      </div>
+                    )}
                   </div>
                   <div className="flex flex-col items-end gap-1">
                     {c.offline && <Badge tone="gray">Senza app</Badge>}
                     {c.approval_status === 'pending' && <Badge tone="gold">In attesa</Badge>}
                     {c.approval_status === 'rejected' && <Badge tone="red">Rifiutato</Badge>}
                     {c.role === 'client' && c.approval_status === 'approved' &&
-                      (isActive(c.membership) ? left !== null && left <= 7 ? <Badge tone="gold">{left} gg</Badge> : <Badge tone="green">Attivo</Badge> : <Badge tone="red">Scaduto</Badge>)}
+                      (isActive(c.membership) && left !== null && left <= 7 ? <Badge tone="gold">{left} gg</Badge> : c.active ? <Badge tone="green">Attivo</Badge> : <Badge tone="red">Scaduto</Badge>)}
                     {c.role === 'client' && (certLeft === null || certLeft < 0) && (
                       <span className="flex items-center gap-1 text-[10px] text-danger">
                         <FileCheck2 className="size-3" /> cert.
