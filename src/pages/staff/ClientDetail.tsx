@@ -58,7 +58,7 @@ export default function ClientDetail() {
         <div className="mt-3">
           <ContactButtons c={c} />
         </div>
-        {c.offline && <OfflineBox c={c} canInvite={isFront} canMerge={isAdmin} />}
+        {(c.offline || (isAdmin && c.role === 'client')) && <OfflineBox c={c} canInvite={isFront && c.offline} canMerge={isAdmin && c.role === 'client'} />}
       </m.div>
       <Segmented<Tab> value={tab} onChange={setTab} options={tabs} className="mb-5" />
       {tab === 'info' && <InfoTab c={c} onChanged={reload} isAdmin={isAdmin} isFront={isFront} />}
@@ -1069,7 +1069,7 @@ function OfflineBox({ c, canInvite, canMerge }: { c: Profile; canInvite: boolean
   }
   return (
     <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-sm">
-      <Badge tone="gray">Senza app</Badge>
+      {c.offline && <Badge tone="gray">Senza app</Badge>}
       {canInvite && (
         <Button size="sm" variant="ghost" loading={busy} icon={<Send className="size-4" />} onClick={invite}>
           Invita all'app
@@ -1077,7 +1077,7 @@ function OfflineBox({ c, canInvite, canMerge }: { c: Profile; canInvite: boolean
       )}
       {canMerge && (
         <Button size="sm" variant="ghost" icon={<Users className="size-4" />} onClick={() => setMerging(true)}>
-          Unisci a un account
+          Unisci con un doppione
         </Button>
       )}
       {merging && <MergeSheet c={c} onClose={() => setMerging(false)} />}
@@ -1085,48 +1085,53 @@ function OfflineBox({ c, canInvite, canMerge }: { c: Profile; canInvite: boolean
   )
 }
 
-// Solo il gestore: unisce questa scheda senza app all'account di chi si è già iscritto dall'app
-// (per esempio se l'iscrizione è stata approvata senza accorgersi del doppione). Tutto passa all'account.
+// Solo il gestore: unisce due schede della stessa persona (doppioni). Tutto passa alla scheda che resta.
+// Resta sempre l'account dell'app; tra due schede senza app resta questa. Due account dell'app non si uniscono.
 function MergeSheet({ c, onClose }: { c: Profile; onClose: () => void }) {
   const nav = useNavigate()
   const [q, setQ] = useState('')
   const [busy, setBusy] = useState(false)
-  const { data: accounts } = useAsync(async () => {
-    const { data } = await supabase.from('profiles').select('id, first_name, last_name, email, phone, birth_date, approval_status').eq('role', 'client').eq('offline', false).neq('approval_status', 'rejected').order('first_name')
-    return (data as Pick<Profile, 'id' | 'first_name' | 'last_name' | 'email' | 'phone' | 'birth_date' | 'approval_status'>[]) ?? []
+  const { data: others } = useAsync(async () => {
+    const { data } = await supabase.from('profiles').select('id, first_name, last_name, email, phone, birth_date, approval_status, offline').eq('role', 'client').neq('approval_status', 'rejected').neq('id', c.id).order('first_name')
+    return (data as Pick<Profile, 'id' | 'first_name' | 'last_name' | 'email' | 'phone' | 'birth_date' | 'approval_status' | 'offline'>[]) ?? []
   })
-  const hints = findMatches(c, accounts ?? [])
+  const hints = findMatches(c, others ?? [])
   const s = q.trim().toLowerCase()
-  const list = s ? (accounts ?? []).filter((x) => `${fullName(x)} ${x.email ?? ''}`.toLowerCase().includes(s)).slice(0, 8).map((x) => ({ x, why: [] as string[] })) : hints
-  async function merge(x: Pick<Profile, 'id' | 'first_name' | 'last_name'>) {
-    if (!confirm(`Unire la scheda di ${fullName(c)} all'account di ${fullName(x)}? Tessere, schede, misure, abbonamenti, pagamenti e presenze passano all'account e questa scheda sparisce. Non si può annullare.`)) return
+  const list = s ? (others ?? []).filter((x) => `${fullName(x)} ${x.email ?? ''} ${x.phone ?? ''}`.toLowerCase().includes(s)).slice(0, 10).map((x) => ({ x, why: [] as string[] })) : hints
+  async function merge(x: Pick<Profile, 'id' | 'first_name' | 'last_name' | 'offline'>) {
+    const keep = !x.offline ? x : c
+    const drop = keep.id === c.id ? x : c
+    if (!confirm(`Unire ${fullName(drop)} dentro ${fullName(keep)}${keep.offline ? '' : " (l'account dell'app)"}?\n\nTessere, abbonamenti, pagamenti, ingressi, schede, misure e note passano a ${fullName(keep)} e l'altra scheda sparisce. Non si può annullare.`)) return
     setBusy(true)
-    const { error } = await supabase.rpc('merge_offline_client', { p_offline: c.id, p_account: x.id, p_force: true })
+    const { data, error } = await supabase.rpc('merge_clients', { p_keep: keep.id, p_drop: drop.id })
     setBusy(false)
     if (error) return toast.error(errMsg(error))
-    toast.success(`Fatto: ${fullName(x)} ritrova tutti i dati`)
+    toast.success(`Fatto: tutto è su ${fullName(keep)}`)
     onClose()
-    nav(`/staff/clienti/${x.id}`, { replace: true })
+    nav(`/staff/clienti/${data ?? keep.id}`, { replace: true })
   }
   return (
     <Sheet open onClose={onClose} title={`Unisci ${fullName(c)}`}>
-      <p className="text-sm text-muted">Scegli l'account dell'app che appartiene alla stessa persona. I dati di questa scheda passano all'account.</p>
-      <Field label="Cerca per nome o email">
+      <p className="text-sm text-muted">Scegli l'altra scheda della stessa persona. Tutti i dati finiscono su una sola scheda: resta quella con l'app, altrimenti questa.</p>
+      <Field label="Cerca per nome, email o telefono">
         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Es. Rossi" />
       </Field>
-      {!s && <p className="mb-2 text-xs font-semibold text-muted">{hints.length ? 'Possibili corrispondenze' : 'Nessun account simile: cerca per nome'}</p>}
+      {!s && <p className="mb-2 text-xs font-semibold text-muted">{hints.length ? 'Possibili doppioni' : 'Nessun doppione evidente: cerca per nome'}</p>}
       <div className="space-y-2">
-        {list.map(({ x, why }) => (
-          <button key={x.id} type="button" disabled={busy} onClick={() => merge(x)} className="card flex w-full items-center justify-between gap-3 p-3 text-left hover:bg-white/5 disabled:opacity-50">
-            <span className="min-w-0">
-              <span className="block truncate font-semibold">{fullName(x)}</span>
-              <span className="block truncate text-xs text-muted">
-                {[x.email, why.join(', '), x.approval_status === 'pending' && 'iscrizione da approvare'].filter(Boolean).join(' · ')}
+        {list.map(({ x, why }) => {
+          const bothApp = !x.offline && !c.offline
+          return (
+            <button key={x.id} type="button" disabled={busy || bothApp} onClick={() => merge(x)} className="card flex w-full items-center justify-between gap-3 p-3 text-left hover:bg-white/5 disabled:opacity-50">
+              <span className="min-w-0">
+                <span className="block truncate font-semibold">{fullName(x)}</span>
+                <span className="block truncate text-xs text-muted">
+                  {[x.offline ? 'senza app' : 'con app', x.email, x.phone, why.join(', '), x.approval_status === 'pending' && 'iscrizione da approvare', bothApp && 'due account dell\'app: elimina quello che non usa'].filter(Boolean).join(' · ')}
+                </span>
               </span>
-            </span>
-            <ChevronRight className="size-4 shrink-0 text-muted" />
-          </button>
-        ))}
+              <ChevronRight className="size-4 shrink-0 text-muted" />
+            </button>
+          )
+        })}
       </div>
     </Sheet>
   )

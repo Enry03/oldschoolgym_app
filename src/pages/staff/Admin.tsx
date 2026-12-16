@@ -230,6 +230,24 @@ function RevenueBlock() {
   }, [month.getTime()])
   const live = (data ?? []).filter((r) => !r.voided)
   const total = live.reduce((a, r) => a + r.cents, 0)
+  // chi ha pagato: un totale per cliente (le vendite al banco senza cliente insieme)
+  const byWho = Object.values(
+    live.reduce<Record<string, { key: string; user_id: string | null; who: string; n: number; cents: number }>>((acc, r) => {
+      const key = r.user_id ?? (r.kind === 'sale' ? 'banco' : `x-${r.who ?? ''}`)
+      const who = r.who || (r.kind === 'sale' ? 'Vendite al banco' : 'Cliente eliminato')
+      acc[key] ??= { key, user_id: r.user_id, who, n: 0, cents: 0 }
+      acc[key].n++
+      acc[key].cents += r.cents
+      return acc
+    }, {}),
+  ).sort((a, b) => b.cents - a.cents)
+  const byMethod = Object.entries(
+    live.reduce<Record<string, number>>((acc, r) => {
+      const k = r.method ? methodLabel[r.method] : 'Tessere (metodo non indicato)'
+      acc[k] = (acc[k] ?? 0) + r.cents
+      return acc
+    }, {}),
+  ).sort((a, b) => b[1] - a[1])
   const isNow = month.getMonth() === new Date().getMonth() && month.getFullYear() === new Date().getFullYear()
   const shift = (n: number) => setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1))
   return (
@@ -255,8 +273,42 @@ function RevenueBlock() {
           ))}
         </div>
       )}
-      <details className="mt-3">
-        <summary className="cursor-pointer text-sm font-semibold text-muted">Vedi le {data?.length ?? 0} voci</summary>
+      {byWho.length > 0 && (
+        <>
+          <SectionTitle>Chi ha pagato</SectionTitle>
+          <div className="space-y-1.5">
+            {byWho.map((w) => {
+              const row = (
+                <>
+                  <span className="min-w-0 flex-1 truncate">{w.who}</span>
+                  <span className="text-xs text-muted">{w.n} {w.n === 1 ? 'voce' : 'voci'}</span>
+                  <span className="w-20 text-right font-display">{euro(w.cents)}</span>
+                </>
+              )
+              const cls = 'flex items-center gap-3 rounded-xl bg-surface/50 px-3 py-2 text-sm'
+              return w.user_id ? (
+                <Link key={w.key} to={`/staff/clienti/${w.user_id}`} className={`${cls} hover:bg-white/5`}>
+                  {row}
+                </Link>
+              ) : (
+                <div key={w.key} className={cls}>
+                  {row}
+                </div>
+              )
+            })}
+          </div>
+          <SectionTitle>Come è stato pagato</SectionTitle>
+          <div className="flex flex-wrap gap-2">
+            {byMethod.map(([k, v]) => (
+              <span key={k} className="rounded-full bg-surface/60 px-3 py-1.5 text-xs">
+                {k} <strong className="ml-1">{euro(v)}</strong>
+              </span>
+            ))}
+          </div>
+        </>
+      )}
+      <details className="mt-4" open>
+        <summary className="cursor-pointer text-sm font-semibold text-muted">Tutte le {data?.length ?? 0} voci, giorno per giorno</summary>
         <div className="mt-2 space-y-1.5">
           {(data ?? []).length === 0 && <p className="text-sm text-muted">Nessun incasso in questo mese.</p>}
           {(data ?? []).map((r) => {
