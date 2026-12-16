@@ -1,6 +1,6 @@
 import { format } from 'date-fns'
 import { m } from 'motion/react'
-import { BarChart3, ChevronRight, ClipboardList, Download, History, Megaphone, MessageCircle, Package, Phone, Plus, ScanLine, Settings, Share2, ShoppingBag, Tablet, Tag, Trash2, UserPlus, Users } from 'lucide-react'
+import { BarChart3, ChevronRight, ClipboardList, Download, History, Megaphone, MessageCircle, Package, Phone, Plus, ScanLine, Settings, Share2, ShoppingBag, Tablet, Tag, Trash2, Undo2, UserPlus, Users } from 'lucide-react'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -612,7 +612,7 @@ export function PricingPage() {
 
 /* ================= SHOP ================= */
 export function ShopPage() {
-  const { profile } = useAuth()
+  const { profile, isAdmin } = useAuth()
   const [edit, setEdit] = useState<Partial<Product> | null>(null)
   const [sell, setSell] = useState<Product | null>(null)
   const [qty, setQty] = useState(1)
@@ -640,6 +640,17 @@ export function ShopPage() {
     const p = data?.find((y) => y.id === x.product_id)
     if (p) await supabase.from('products').update({ stock: p.stock + x.quantity }).eq('id', p.id)
     toast.success('Vendita annullata')
+    reload()
+    reloadSales()
+  }
+  // solo il gestore: vendita inserita per sbaglio, sparisce del tutto (copia nel registro attività)
+  async function deleteSale(x: { id: string; product_id: string | null; product_name: string; quantity: number; total_cents: number; voided_at: string | null }) {
+    if (!confirm(`Eliminare del tutto la vendita di ${x.quantity}× ${x.product_name}? Usalo solo se è stata inserita per sbaglio.${x.voided_at ? '' : ' I pezzi tornano in magazzino.'}`)) return
+    const { error, count } = await supabase.from('sales').delete({ count: 'exact' }).eq('id', x.id)
+    if (error) return toast.error(errMsg(error))
+    if (!count) return toast.error('Solo il gestore può eliminare una vendita')
+    const p = data?.find((y) => y.id === x.product_id)
+    if (p && !x.voided_at) await supabase.from('products').update({ stock: p.stock + x.quantity }).eq('id', p.id)
     reload()
     reloadSales()
   }
@@ -695,7 +706,12 @@ export function ShopPage() {
             <span className="flex items-center gap-2 text-muted">
               {s.voided_at ? 'annullata' : `${euro(s.total_cents)} · ${fmtRelative(s.created_at)}`}
               {!s.voided_at && (
-                <button type="button" aria-label={`Annulla vendita ${s.product_name}`} title="Annulla vendita" onClick={() => voidSale(s)} className="grid size-7 place-items-center rounded-lg hover:bg-white/5 hover:text-danger">
+                <button type="button" aria-label={`Annulla vendita ${s.product_name}`} title="Annulla vendita (rimborso)" onClick={() => voidSale(s)} className="grid size-7 place-items-center rounded-lg hover:bg-white/5 hover:text-danger">
+                  <Undo2 className="size-3.5" />
+                </button>
+              )}
+              {isAdmin && (
+                <button type="button" aria-label={`Elimina vendita ${s.product_name}`} title="Elimina (inserita per sbaglio)" onClick={() => deleteSale(s)} className="grid size-7 place-items-center rounded-lg hover:bg-white/5 hover:text-danger">
                   <Trash2 className="size-3.5" />
                 </button>
               )}
