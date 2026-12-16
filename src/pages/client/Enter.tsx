@@ -5,6 +5,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { Avatar, Button } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
 import { fmtDate } from '../../lib/format'
+import { fixedQrCode } from '../../lib/qr'
 import { errMsg, supabase } from '../../lib/supabase'
 
 interface Result {
@@ -18,8 +19,6 @@ interface Result {
   card_mark?: string[] | null
 }
 
-// QR fisso al muro: è un link a questa pagina, https://<sito>/app/entra?q=<32 caratteri esadecimali>
-const FIXED = /^https?:\/\/[^/]+\/app\/entra\?q=([0-9a-f]{32})$/
 
 // Esiti per cui conviene continuare a inquadrare (il tablet ha già un QR nuovo)
 const RETRY = new Set(['used', 'expired'])
@@ -68,7 +67,7 @@ export default function Enter() {
   )
 
   // aperta dal QR al muro con la fotocamera del telefono: segna subito l'ingresso
-  const q = params.get('q')
+  const q = params.get('q')?.trim().toLowerCase()
   useEffect(() => {
     if (!q) return
     setParams({}, { replace: true })  // un ricaricamento della pagina non riprova
@@ -90,9 +89,9 @@ export default function Enter() {
       controls.current = await reader.decodeFromConstraints({ audio: false, video: { facingMode: { ideal: 'environment' } } }, videoRef.current!, (res) => {
         const text = res?.getText()
         if (!text) return
-        const f = text.trim().match(FIXED)
+        const f = fixedQrCode(text)
         const m = text.trim().match(/^OSGK:([0-9a-f]{32})$/)
-        if (f) submit(f[1], true)
+        if (f) submit(f, true)
         else if (m) submit(m[1])
         else if (text.startsWith('OSG:')) setHint('Questo è un QR personale: inquadra quello appeso all\'ingresso')
         else setHint('QR non riconosciuto: inquadra quello appeso all\'ingresso della palestra')

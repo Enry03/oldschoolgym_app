@@ -1,11 +1,14 @@
 import { AnimatePresence, m } from 'motion/react'
-import { Camera, CameraOff, CheckCircle2, Search, XCircle } from 'lucide-react'
+import { Camera, CameraOff, CheckCircle2, QrCode, Search, XCircle } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { CheckinList, toastCheckin, type CheckinResult, type CheckinRow } from '../../components/Entries'
-import { Avatar, Badge, Button, Input, PageHeader, SectionTitle } from '../../components/ui'
+import { Avatar, Badge, Button, Card, Input, PageHeader, SectionTitle } from '../../components/ui'
+import { useAuth } from '../../context/AuthContext'
 import { fmtDate, fullName, isoDate } from '../../lib/format'
 import { useAsync } from '../../lib/hooks'
+import { fixedQrCode } from '../../lib/qr'
 import { errMsg, supabase } from '../../lib/supabase'
 import type { Profile } from '../../lib/types'
 
@@ -40,6 +43,11 @@ function beep(ok: boolean) {
 }
 
 export default function Checkin() {
+  const { isAdmin } = useAuth()
+  const [params, setParams] = useSearchParams()
+  // QR fisso al muro letto dallo staff: non segna nulla, dice solo se è quello giusto
+  const [wall, setWall] = useState<'ok' | 'old' | 'clients' | null>(null)
+  const lastWarn = useRef(0)
   const videoRef = useRef<HTMLVideoElement>(null)
   const controls = useRef<{ stop: () => void } | null>(null)
   const busy = useRef(false)
@@ -86,7 +94,33 @@ export default function Checkin() {
     setTimeout(() => (busy.current = false), 2500)
   }, [reloadToday])
 
+  const checkWall = useCallback(
+    async (code: string) => {
+      if (!isAdmin) return setWall('clients')
+      const { data } = await supabase.rpc('admin_gym_qr')
+      const cur = (data as { code?: string } | null)?.code
+      setWall(cur ? (cur === code ? 'ok' : 'old') : 'clients')
+    },
+    [isAdmin],
+  )
+
+  // aperta inquadrando il QR al muro con la fotocamera del telefono (lo staff arriva qui invece che nell'app cliente)
+  const qr = params.get('qr')
+  useEffect(() => {
+    if (!qr) return
+    setParams({}, { replace: true })
+    const code = qr.trim().toLowerCase()
+    if (/^[0-9a-f]{32}$/.test(code)) void checkWall(code)
+  }, [qr, setParams, checkWall])
+
+  function warn(text: string) {
+    if (Date.now() - lastWarn.current < 4000) return
+    lastWarn.current = Date.now()
+    toast.info(text)
+  }
+
   async function start() {
+    setWall(null)
     try {
       const { BrowserQRCodeReader } = await import('@zxing/browser')
       const reader = new BrowserQRCodeReader()
@@ -95,7 +129,13 @@ export default function Checkin() {
         const text = res?.getText()
         if (!text) return
         const m = text.match(/^OSG:([0-9a-f-]{36})$/i)
+        const f = fixedQrCode(text)
         if (m) doCheckin(m[1])
+        else if (f) {
+          stop()
+          void checkWall(f)
+        } else if (text.startsWith('OSGK:')) warn('Questo è il QR del tablet: lo inquadra il cliente dal pulsante Entra della sua app')
+        else warn('QR non riconosciuto: qui si legge il pass personale che il cliente apre da Entra › Mostra il tuo pass')
       })
     } catch (e) {
       setOn(false)
@@ -172,6 +212,26 @@ export default function Checkin() {
           )}
         </AnimatePresence>
       </div>
+      {wall && (
+        <Card className={`mx-auto mt-4 max-w-sm p-4 text-sm ${wall === 'old' ? 'border border-danger/60' : ''}`} role="status">
+          <div className="flex items-center gap-2 font-semibold">
+            {wall === 'old' ? <XCircle className="size-5 text-danger" /> : <QrCode className="size-5 text-gold" />}
+            {wall === 'ok' && 'QR ingresso giusto: funziona'}
+            {wall === 'old' && 'QR ingresso vecchio: non funziona più'}
+            {wall === 'clients' && 'Questo è il QR ingresso per i clienti'}
+          </div>
+          <p className="mt-1 text-muted">
+            {wall === 'old'
+              ? 'È stato cambiato dopo la stampa. Stampa quello nuovo da QR ingresso e tablet e sostituiscilo.'
+              : "Non segna l'ingresso dello staff. Il cliente lo inquadra con la fotocamera del telefono (o dal pulsante Entra dell'app): l'ingresso si segna da solo sulla sua tessera, negli orari di apertura."}
+          </p>
+          {isAdmin && (
+            <Link to="/staff/tablet" className="mt-2 inline-block text-gold underline-offset-4 hover:underline">
+              Apri QR ingresso e tablet
+            </Link>
+          )}
+        </Card>
+      )}
       <div className="mx-auto mt-4 max-w-sm">
         {on ? (
           <Button block variant="ghost" icon={<CameraOff className="size-4" />} onClick={stop}>
