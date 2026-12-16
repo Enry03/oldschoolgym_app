@@ -4,7 +4,7 @@ import { BarChart3, ChevronRight, ClipboardList, Download, History, Megaphone, M
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
-import { Badge, Button, Card, Empty, Field, Input, Loading, PageHeader, SectionTitle, Segmented, Select, Sheet, Skeleton, Stat, Textarea, Toggle } from '../../components/ui'
+import { Badge, Button, Card, Empty, Field, Input, Loading, PageHeader, SaveDelete, SectionTitle, Segmented, Select, Sheet, Skeleton, Stat, Textarea, Toggle } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
 import { CLIENT_PREVIEW } from '../../layouts/Layouts'
 import { downloadCsv, euro, fmtDate, fmtRelative, isoDate, methodLabel, whatsappShareUrl } from '../../lib/format'
@@ -217,6 +217,80 @@ interface Stats {
 }
 const WD = ['', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom']
 
+interface RevenueRow { kind: 'payment' | 'card' | 'sale'; id: string; day: string; user_id: string | null; who: string | null; what: string; method: PaymentMethod | null; cents: number; voided: boolean }
+const kindLabel = { payment: 'Abbonamenti e pagamenti', card: 'Tessere ingressi', sale: 'Negozio' }
+
+// Le voci che compongono "Incassato a <mese>" della dashboard: stessa regola nel database (revenue_detail / admin_dashboard)
+function RevenueBlock() {
+  const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1))
+  const { data, loading } = useAsync(async () => {
+    const { data, error } = await supabase.rpc('revenue_detail', { p_month: isoDate(month) })
+    if (error) throw error
+    return (data as RevenueRow[]) ?? []
+  }, [month.getTime()])
+  const live = (data ?? []).filter((r) => !r.voided)
+  const total = live.reduce((a, r) => a + r.cents, 0)
+  const isNow = month.getMonth() === new Date().getMonth() && month.getFullYear() === new Date().getFullYear()
+  const shift = (n: number) => setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1))
+  return (
+    <section id="incassi" className="mb-6">
+      <div className="flex items-center justify-between gap-2">
+        <Button size="sm" variant="ghost" aria-label="Mese precedente" onClick={() => shift(-1)}>‹</Button>
+        <div className="text-center">
+          <div className="text-xs text-muted capitalize">Incassato a {fmtDate(month, 'MMMM yyyy')}</div>
+          <div className="font-display text-4xl">{loading ? '…' : euro(total)}</div>
+        </div>
+        <Button size="sm" variant="ghost" aria-label="Mese successivo" disabled={isNow} onClick={() => shift(1)}>›</Button>
+      </div>
+      <p className="mt-2 text-center text-xs text-muted">
+        Somma di: pagamenti segnati come incassati (per data di incasso), tessere segnate "Pagata" con un importo (per data di pagamento) e vendite del negozio. Gli annullati non contano.
+      </p>
+      {!loading && (
+        <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+          {(['payment', 'card', 'sale'] as const).map((k) => (
+            <div key={k} className="rounded-2xl bg-surface/60 p-2">
+              <div className="text-[11px] text-muted">{kindLabel[k]}</div>
+              <div className="font-display text-lg">{euro(live.filter((r) => r.kind === k).reduce((a, r) => a + r.cents, 0))}</div>
+            </div>
+          ))}
+        </div>
+      )}
+      <details className="mt-3">
+        <summary className="cursor-pointer text-sm font-semibold text-muted">Vedi le {data?.length ?? 0} voci</summary>
+        <div className="mt-2 space-y-1.5">
+          {(data ?? []).length === 0 && <p className="text-sm text-muted">Nessun incasso in questo mese.</p>}
+          {(data ?? []).map((r) => {
+            const label = (
+              <>
+                <span className="w-12 shrink-0 text-xs text-muted">{fmtDate(r.day, 'd/M')}</span>
+                <span className={`min-w-0 flex-1 ${r.voided ? 'line-through opacity-60' : ''}`}>
+                  <span className="block truncate">{r.who || (r.kind === 'sale' ? 'Banco' : 'Cliente eliminato')}</span>
+                  <span className="block truncate text-xs text-muted">
+                    {r.what}
+                    {r.method ? ` · ${methodLabel[r.method]}` : ''}
+                    {r.voided ? ' · annullato' : ''}
+                  </span>
+                </span>
+                <span className={`font-display ${r.voided ? 'text-muted line-through' : ''}`}>{euro(r.cents)}</span>
+              </>
+            )
+            const cls = 'flex items-center gap-3 rounded-xl bg-surface/50 px-3 py-2 text-sm'
+            return r.user_id ? (
+              <Link key={r.kind + r.id} to={`/staff/clienti/${r.user_id}`} className={`${cls} hover:bg-white/5`}>
+                {label}
+              </Link>
+            ) : (
+              <div key={r.kind + r.id} className={cls}>
+                {label}
+              </div>
+            )
+          })}
+        </div>
+      </details>
+    </section>
+  )
+}
+
 export function StatsPage() {
   const { data: s, loading } = useAsync(async () => {
     const { data, error } = await supabase.rpc('admin_stats')
@@ -226,7 +300,8 @@ export function StatsPage() {
   if (loading || !s) return <Loading rows={5} />
   return (
     <div>
-      <PageHeader title="Statistiche" back="/staff/altro" kicker="Ultimi 30-60 giorni" />
+      <PageHeader title="Statistiche" back="/staff/altro" kicker="Incassi e affluenza" />
+      <RevenueBlock />
       <div className="grid grid-cols-2 gap-3">
         <Stat tone="gold" label="Tasso di rinnovo" value={s.renewal_rate != null ? `${s.renewal_rate}%` : '—'} sub="abbonamenti scaduti negli ultimi 90 gg" />
         <Stat label="No-show" value={s.no_show_rate != null ? `${s.no_show_rate}%` : '—'} sub="prenotati ma assenti" />
@@ -376,7 +451,7 @@ export function LeadsPage() {
               </div>
             )}
             {edit.id && (
-              <Button variant="danger" block onClick={async () => { await supabase.from('leads').delete().eq('id', edit.id!); setEdit(null); reload() }}>
+              <Button variant="danger" block onClick={async () => { if (!confirm(`Eliminare il contatto ${edit.full_name ?? ''}?`)) return; const { error } = await supabase.from('leads').delete().eq('id', edit.id!); if (error) return toast.error(errMsg(error)); setEdit(null); reload() }}>
                 Elimina lead
               </Button>
             )}
@@ -420,6 +495,21 @@ export function PricingPage() {
     toast.success('Listino aggiornato')
     setEdit(null)
     reload()
+  }
+  // piano eliminato: gli abbonamenti già venduti restano col loro nome e prezzo (plan_name), perdono solo il collegamento
+  async function removePlan() {
+    if (!edit?.id || !confirm(`Eliminare il piano "${edit.name}" dal listino? Gli abbonamenti già fatti restano. Se vuoi solo nasconderlo, togli "Attivo".`)) return
+    const { error } = await supabase.from('plans').delete().eq('id', edit.id)
+    if (error) return toast.error(errMsg(error))
+    toast.success('Piano eliminato')
+    setEdit(null)
+    reload()
+  }
+  async function removeCode(c: { id: string; code: string }) {
+    if (!confirm(`Eliminare il codice ${c.code}? Gli abbonamenti che l'hanno usato restano com'erano.`)) return
+    const { error } = await supabase.from('discount_codes').delete().eq('id', c.id)
+    if (error) return toast.error(errMsg(error))
+    reloadCodes()
   }
   async function addCode() {
     if (!code.code) return
@@ -477,12 +567,15 @@ export function PricingPage() {
                   -{c.percent}% {c.valid_until && <span className="text-muted">· fino al {fmtDate(c.valid_until, 'd/M/yy')}</span>}
                 </span>
                 <Toggle label="" checked={c.is_active} onChange={async (v) => { await supabase.from('discount_codes').update({ is_active: v }).eq('id', c.id); reloadCodes() }} />
+                <button type="button" aria-label={`Elimina codice ${c.code}`} onClick={() => removeCode(c)} className="grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-white/5 hover:text-danger">
+                  <Trash2 className="size-4" />
+                </button>
               </div>
             ))}
           </div>
         </>
       )}
-      <Sheet open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? 'Modifica piano' : 'Nuovo piano'} footer={<Button block size="lg" onClick={save}>Salva</Button>}>
+      <Sheet open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? 'Modifica piano' : 'Nuovo piano'} footer={<SaveDelete onSave={save} onDelete={edit?.id ? removePlan : undefined} label="Elimina piano" />}>
         {edit && (
           <div className="space-y-3">
             <Field label="Nome">
@@ -530,8 +623,26 @@ export function ShopPage() {
   })
   const { data: sales, reload: reloadSales } = useAsync(async () => {
     const { data } = await supabase.from('sales').select('*').order('created_at', { ascending: false }).limit(20)
-    return (data as { id: string; product_name: string; quantity: number; total_cents: number; created_at: string }[]) ?? []
+    return (data as { id: string; product_id: string | null; product_name: string; quantity: number; total_cents: number; created_at: string; voided_at: string | null }[]) ?? []
   })
+  async function removeProduct() {
+    if (!edit?.id || !confirm(`Eliminare "${edit.name}"? Le vendite già fatte restano negli incassi. Se vuoi solo toglierlo dalla vendita, spegni "In vendita".`)) return
+    const { error } = await supabase.from('products').delete().eq('id', edit.id)
+    if (error) return toast.error(errMsg(error))
+    setEdit(null)
+    reload()
+  }
+  // vendita sbagliata: non si cancella (contabilità), si annulla e i pezzi tornano in magazzino
+  async function voidSale(x: { id: string; product_id: string | null; product_name: string; quantity: number; total_cents: number }) {
+    if (!confirm(`Annullare la vendita di ${x.quantity}× ${x.product_name} (${euro(x.total_cents)})? Resta nello storico barrata, non conta negli incassi e i pezzi tornano in magazzino.`)) return
+    const { error } = await supabase.from('sales').update({ voided_at: new Date().toISOString() }).eq('id', x.id)
+    if (error) return toast.error(errMsg(error))
+    const p = data?.find((y) => y.id === x.product_id)
+    if (p) await supabase.from('products').update({ stock: p.stock + x.quantity }).eq('id', p.id)
+    toast.success('Vendita annullata')
+    reload()
+    reloadSales()
+  }
   async function save() {
     if (!edit?.name) return
     const row = { name: edit.name, category: edit.category ?? 'Integratori', price_cents: edit.price_cents ?? 0, stock: edit.stock ?? 0, is_active: edit.is_active ?? true }
@@ -577,12 +688,17 @@ export function ShopPage() {
       <SectionTitle>Ultime vendite</SectionTitle>
       <div className="space-y-1.5">
         {(sales ?? []).map((s) => (
-          <div key={s.id} className="flex justify-between rounded-xl bg-surface/50 px-3 py-2 text-sm">
-            <span>
+          <div key={s.id} className={`flex items-center justify-between gap-2 rounded-xl bg-surface/50 px-3 py-2 text-sm ${s.voided_at ? 'opacity-60' : ''}`}>
+            <span className={s.voided_at ? 'line-through' : ''}>
               {s.quantity}× {s.product_name}
             </span>
-            <span className="text-muted">
-              {euro(s.total_cents)} · {fmtRelative(s.created_at)}
+            <span className="flex items-center gap-2 text-muted">
+              {s.voided_at ? 'annullata' : `${euro(s.total_cents)} · ${fmtRelative(s.created_at)}`}
+              {!s.voided_at && (
+                <button type="button" aria-label={`Annulla vendita ${s.product_name}`} title="Annulla vendita" onClick={() => voidSale(s)} className="grid size-7 place-items-center rounded-lg hover:bg-white/5 hover:text-danger">
+                  <Trash2 className="size-3.5" />
+                </button>
+              )}
             </span>
           </div>
         ))}
@@ -603,7 +719,7 @@ export function ShopPage() {
           </Field>
         </div>
       </Sheet>
-      <Sheet open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? 'Modifica prodotto' : 'Nuovo prodotto'} footer={<Button block size="lg" onClick={save}>Salva</Button>}>
+      <Sheet open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? 'Modifica prodotto' : 'Nuovo prodotto'} footer={<SaveDelete onSave={save} onDelete={edit?.id ? removeProduct : undefined} label="Elimina prodotto" />}>
         {edit && (
           <div className="space-y-3">
             <Field label="Nome">
@@ -645,7 +761,7 @@ export function ExportPage() {
     setBusy('p')
     const { data } = await supabase.from('payments').select('*, profiles!payments_user_id_fkey(first_name, last_name, email)').eq('status', 'paid').gte('paid_at', start()).lte('paid_at', end()).order('paid_at')
     setBusy('')
-    const rows = ((data as unknown as { receipt_number: number; paid_at: string; description: string; amount_cents: number; method: string; customer_name: string | null; profiles: { first_name: string; last_name: string; email: string } | null }[]) ?? []).map((p) => ({
+    const rows = ((data as unknown as { receipt_number: number; paid_at: string; description: string; amount_cents: number; method: string; customer_name: string | null; voided_at: string | null; void_reason: string | null; profiles: { first_name: string; last_name: string; email: string } | null }[]) ?? []).map((p) => ({
       Ricevuta: p.receipt_number,
       Data: day(p.paid_at),
       Cliente: p.profiles ? `${p.profiles.first_name} ${p.profiles.last_name}` : `${p.customer_name ?? 'Cliente'} (account eliminato)`,
@@ -653,6 +769,7 @@ export function ExportPage() {
       Descrizione: p.description,
       Importo: (p.amount_cents / 100).toFixed(2).replace('.', ','),
       Metodo: methodLabel[p.method],
+      Annullato: p.voided_at ? `sì, ${day(p.voided_at)}${p.void_reason ? `: ${p.void_reason}` : ''}` : '',
     }))
     if (!rows.length) return toast.info('Nessun pagamento nel periodo')
     downloadCsv(`incassi-${from}_${to}.csv`, rows)
@@ -661,7 +778,7 @@ export function ExportPage() {
     setBusy('s')
     const { data } = await supabase.from('sales').select('*').gte('created_at', start()).lte('created_at', end()).order('created_at')
     setBusy('')
-    const rows = ((data as { created_at: string; product_name: string; quantity: number; total_cents: number; method: string }[]) ?? []).map((s) => ({ Data: day(s.created_at), Prodotto: s.product_name, Quantità: s.quantity, Totale: (s.total_cents / 100).toFixed(2).replace('.', ','), Metodo: methodLabel[s.method] }))
+    const rows = ((data as { created_at: string; product_name: string; quantity: number; total_cents: number; method: string; voided_at: string | null }[]) ?? []).map((s) => ({ Data: day(s.created_at), Prodotto: s.product_name, Quantità: s.quantity, Totale: (s.total_cents / 100).toFixed(2).replace('.', ','), Metodo: methodLabel[s.method], Annullata: s.voided_at ? `sì, ${day(s.voided_at)}` : '' }))
     if (!rows.length) return toast.info('Nessuna vendita nel periodo')
     downloadCsv(`vendite-${from}_${to}.csv`, rows)
   }

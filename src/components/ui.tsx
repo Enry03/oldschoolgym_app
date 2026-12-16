@@ -1,6 +1,6 @@
 import { AnimatePresence, m, type HTMLMotionProps } from 'motion/react'
 import clsx from 'clsx'
-import { Camera, ChevronLeft, Loader2, X } from 'lucide-react'
+import { Camera, ChevronLeft, Loader2, Trash2, X } from 'lucide-react'
 import { forwardRef, useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { createPortal } from 'react-dom'
@@ -51,6 +51,22 @@ export const Button = forwardRef<HTMLButtonElement, BtnProps>(function Button(
     </button>
   )
 })
+
+/** Salva + (se la voce esiste già) Elimina, nel fondo dei pannelli di modifica */
+export function SaveDelete({ onSave, onDelete, label, busy }: { onSave: () => void; onDelete?: () => void; label: string; busy?: boolean }) {
+  return (
+    <div className="flex gap-2">
+      {onDelete && (
+        <Button size="lg" variant="danger" aria-label={label} title={label} disabled={busy} onClick={onDelete}>
+          <Trash2 className="size-4" />
+        </Button>
+      )}
+      <Button block size="lg" loading={busy} onClick={onSave}>
+        Salva
+      </Button>
+    </div>
+  )
+}
 
 export function IconButton({ className, children, badge, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { badge?: number }) {
   return (

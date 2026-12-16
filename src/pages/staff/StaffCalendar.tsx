@@ -5,7 +5,7 @@ import { Ban, CalendarOff, Check, ChevronLeft, ChevronRight, Plus, UserX, X } fr
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { Avatar, Badge, Button, Empty, Field, Input, Loading, PageHeader, Segmented, Select, Sheet, Textarea } from '../../components/ui'
+import { Avatar, Badge, Button, Empty, Field, Input, Loading, PageHeader, SaveDelete, Segmented, Select, Sheet, Textarea } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
 import { bookingLabel, fmtDate, fmtDay, fmtTime, fullName } from '../../lib/format'
 import { useAsync } from '../../lib/hooks'
@@ -346,6 +346,18 @@ function CoursesAdmin() {
     setEdit(null)
     reload()
   }
+  // le lezioni del corso spariscono con lui (con le prenotazioni): per smettere solo di programmarlo basta "Corso attivo"
+  async function remove() {
+    if (!edit?.id) return
+    const { count } = await supabase.from('sessions').select('id', { count: 'exact', head: true }).eq('course_id', edit.id)
+    const extra = count ? ` Verranno cancellate anche le sue ${count} lezioni in calendario con le prenotazioni. Se vuoi solo smettere di programmarlo, togli "Corso attivo".` : ''
+    if (!confirm(`Eliminare il corso "${edit.name}"?${extra}`)) return
+    const { error } = await supabase.from('courses').delete().eq('id', edit.id)
+    if (error) return toast.error(errMsg(error))
+    toast.success('Corso eliminato')
+    setEdit(null)
+    reload()
+  }
   return (
     <div>
       <Button block icon={<Plus className="size-4" />} onClick={() => setEdit({ color: '#F5C518', duration_min: 60, capacity: 15, is_active: true })}>
@@ -364,7 +376,7 @@ function CoursesAdmin() {
           </button>
         ))}
       </div>
-      <Sheet open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? 'Modifica corso' : 'Nuovo corso'} footer={<Button block size="lg" onClick={save}>Salva</Button>}>
+      <Sheet open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? 'Modifica corso' : 'Nuovo corso'} footer={<SaveDelete onSave={save} onDelete={edit?.id ? remove : undefined} label="Elimina corso" />}>
         {edit && (
           <div className="space-y-3">
             <Field label="Nome">
@@ -451,7 +463,9 @@ function Closures() {
             <button
               aria-label="Rimuovi"
               onClick={async () => {
-                await supabase.from('closures').delete().eq('id', c.id)
+                if (!confirm(`Togliere la chiusura del ${fmtDate(c.day, 'd MMMM')}?`)) return
+                const { error } = await supabase.from('closures').delete().eq('id', c.id)
+                if (error) return toast.error(errMsg(error))
                 reload()
               }}
               className="text-muted hover:text-danger"

@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { Avatar, Badge, Button, Chips, Empty, Field, Input, Loading, PageHeader, Select, Sheet, Textarea, Toggle } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
 import { daysUntil, downloadCsv, fmtDate, fullName, isoDate, roleLabel } from '../../lib/format'
+import { findMatches } from '../../lib/duplicates'
 import { useAsync } from '../../lib/hooks'
 import { errMsg, SUPABASE_URL, supabase } from '../../lib/supabase'
 import type { Certificate, Membership, Profile } from '../../lib/types'
@@ -159,14 +160,14 @@ export default function Clients() {
           })
         )}
       </div>
-      <NewClientSheet open={add} onClose={() => setAdd(false)} onSaved={reload} />
+      <NewClientSheet open={add} onClose={() => setAdd(false)} onSaved={reload} existing={data ?? []} />
     </div>
   )
 }
 
 // Nuovo cliente: di base "senza app" (segnato dallo staff, basta nome e cognome). Con l'invito invece
 // riceve subito l'email per scegliere la password e va approvato come chi si iscrive dall'app.
-function NewClientSheet({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: () => void }) {
+function NewClientSheet({ open, onClose, onSaved, existing }: { open: boolean; onClose: () => void; onSaved: () => void; existing: Profile[] }) {
   const blank = { first_name: '', last_name: '', email: '', phone: '', birth_date: '', notes: '', role: 'client' }
   const [f, setF] = useState(blank)
   const [invite, setInvite] = useState(false)
@@ -175,6 +176,8 @@ function NewClientSheet({ open, onClose, onSaved }: { open: boolean; onClose: ()
   const nav = useNavigate()
   const set = (k: keyof typeof blank) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
   const email = f.email.trim().toLowerCase()
+  // avviso doppioni: qualcuno con lo stesso nome, email, telefono o data di nascita è già tra i clienti
+  const dupes = f.first_name.trim() && f.last_name.trim() ? findMatches({ ...f, birth_date: f.birth_date || null }, existing.filter((x) => x.role === 'client')) : []
 
   async function save() {
     if (!f.first_name.trim() || !f.last_name.trim()) return toast.error('Nome e cognome sono obbligatori')
@@ -223,6 +226,16 @@ function NewClientSheet({ open, onClose, onSaved }: { open: boolean; onClose: ()
             <Input value={f.last_name} maxLength={60} onChange={set('last_name')} />
           </Field>
         </div>
+        {dupes.length > 0 && (
+          <div className="rounded-xl bg-gold/10 px-3 py-2 text-xs text-cream/90">
+            <p className="font-semibold">Forse c'è già:</p>
+            {dupes.map(({ x, why }) => (
+              <Link key={x.id} to={`/staff/clienti/${x.id}`} onClick={onClose} className="block underline-offset-2 hover:underline">
+                {fullName(x)} ({why.join(', ')}{x.offline ? ', senza app' : x.approval_status === 'pending' ? ', iscrizione da approvare' : ''})
+              </Link>
+            ))}
+          </div>
+        )}
         <p className="text-xs text-muted">Il resto è facoltativo.</p>
         <Field label="Email" hint={invite ? 'Riceverà un link per scegliere la password' : "Se poi entra nell'app con questa email, ritrova tutto"}>
           <Input type="email" inputMode="email" autoComplete="off" value={f.email} maxLength={254} onChange={set('email')} />

@@ -101,12 +101,12 @@ export default function MembershipPage() {
       )}
 
       <SectionTitle>Pagamenti e ricevute</SectionTitle>
-      {data.payments.filter((p) => p.status === 'paid').length === 0 ? (
+      {data.payments.filter((p) => p.status === 'paid' && !p.voided_at).length === 0 ? (
         <p className="text-sm text-muted">Nessun pagamento registrato.</p>
       ) : (
         <div className="space-y-2">
           {data.payments
-            .filter((p) => p.status === 'paid')
+            .filter((p) => p.status === 'paid' && !p.voided_at)
             .map((p) => (
               <button key={p.id} onClick={() => setReceipt(p)} className="card flex w-full items-center gap-3 p-3 text-left">
                 <div className="grid size-10 place-items-center rounded-xl bg-success/15 text-success">

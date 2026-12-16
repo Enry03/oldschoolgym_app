@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { exerciseImg, removeExercisePhotos, safeLink, uploadExercisePhoto } from '../../components/ExerciseMedia'
-import { Avatar, Badge, Button, Card, Chips, Empty, Field, Input, Loading, PageHeader, PhotoPlaceholder, SectionTitle, Segmented, Select, Sheet, Textarea, Toggle } from '../../components/ui'
+import { Avatar, Badge, Button, Card, Chips, Empty, Field, Input, Loading, PageHeader, PhotoPlaceholder, SaveDelete, SectionTitle, Segmented, Select, Sheet, Textarea, Toggle } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
 import { fullName, isoDate } from '../../lib/format'
 import { useAsync } from '../../lib/hooks'
@@ -564,8 +564,22 @@ function ExerciseSheet({ ex, onClose, onSaved }: { ex: Partial<Exercise> | null;
     onClose()
   }
 
+  // le schede che lo usano tengono il nome scritto, perdono solo foto e video
+  async function remove() {
+    if (!f.id || !confirm(`Eliminare l'esercizio "${f.name}" dalla libreria? Nelle schede resta il nome, senza foto e video.`)) return
+    setBusy(true)
+    const { error } = await supabase.from('exercises').delete().eq('id', f.id)
+    setBusy(false)
+    if (error) return toast.error(errMsg(error))
+    await removeExercisePhotos([...(ex?.images ?? []), ...uploaded.current])
+    uploaded.current = []
+    toast.success('Esercizio eliminato')
+    onSaved()
+    onClose()
+  }
+
   return (
-    <Sheet open={!!ex} onClose={close} title={f.id ? 'Modifica esercizio' : 'Nuovo esercizio'} footer={<Button block size="lg" loading={busy} disabled={uploading} onClick={save}>Salva</Button>}>
+    <Sheet open={!!ex} onClose={close} title={f.id ? 'Modifica esercizio' : 'Nuovo esercizio'} footer={<SaveDelete onSave={save} onDelete={f.id ? remove : undefined} label="Elimina esercizio" busy={busy || uploading} />}>
       <div className="space-y-3">
         <Field label="Nome">
           <Input value={f.name ?? ''} onChange={(e) => setF({ ...f, name: e.target.value })} />

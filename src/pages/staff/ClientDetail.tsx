@@ -1,11 +1,12 @@
 import { m } from 'motion/react'
-import { CalendarCheck, CheckCircle2, ClipboardList, FileHeart, PauseCircle, Plus, Receipt, Send, StickyNote, Trash2 } from 'lucide-react'
+import { CalendarCheck, CheckCircle2, ClipboardList, FileHeart, PauseCircle, Plus, Receipt, Send, StickyNote, Trash2, Users, ChevronRight } from 'lucide-react'
 import { lazy, Suspense, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Avatar, Badge, Button, Card, Empty, Field, Input, Loading, PageHeader, SectionTitle, Segmented, Select, Sheet, Toggle } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
 import { bookingLabel, euro, fmtDate, fmtRelative, fullName, isoDate, methodLabel, roleLabel } from '../../lib/format'
+import { findMatches } from '../../lib/duplicates'
 import { useAsync } from '../../lib/hooks'
 import { periodEnd } from '../../lib/plans'
 import { errMsg, signedUrl, SUPABASE_URL, supabase } from '../../lib/supabase'
@@ -57,7 +58,7 @@ export default function ClientDetail() {
         <div className="mt-3">
           <ContactButtons c={c} />
         </div>
-        {c.offline && <OfflineBox c={c} canInvite={isFront} />}
+        {c.offline && <OfflineBox c={c} canInvite={isFront} canMerge={isAdmin} />}
       </m.div>
       <Segmented<Tab> value={tab} onChange={setTab} options={tabs} className="mb-5" />
       {tab === 'info' && <InfoTab c={c} onChanged={reload} isAdmin={isAdmin} isFront={isFront} />}
@@ -290,6 +291,13 @@ function CertificatesBlock({ c }: { c: Profile }) {
     toast.success('Certificato registrato')
     reload()
   }
+  async function remove(ct: Certificate) {
+    if (!confirm(`Eliminare il certificato con scadenza ${fmtDate(ct.expires_on)}${ct.file_path ? ' e il file caricato' : ''}?`)) return
+    const { error } = await supabase.from('medical_certificates').delete().eq('id', ct.id)
+    if (error) return toast.error(errMsg(error))
+    if (ct.file_path) await supabase.storage.from('certificates').remove([ct.file_path])
+    reload()
+  }
   return (
     <>
       <SectionTitle>
@@ -317,6 +325,7 @@ function CertificatesBlock({ c }: { c: Profile }) {
                   <CheckCircle2 className="size-4 text-success" />
                 </Button>
               )}
+              <IconBtnDanger label="Elimina certificato" onClick={() => remove(ct)} />
             </div>
           )
         })}
@@ -336,6 +345,39 @@ function MembershipTab({ c }: { c: Profile }) {
   const [addM, setAddM] = useState(false)
   const [addP, setAddP] = useState<Membership | null | 'free'>(null)
   const [suspend, setSuspend] = useState<Membership | null>(null)
+  const [voiding, setVoiding] = useState<Payment | null>(null)
+  const [voidReason, setVoidReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  // abbonamento sbagliato: si elimina; gli incassi già registrati restano nello storico pagamenti (contabilità),
+  // i pagamenti ancora da incassare di quell'abbonamento invece spariscono con lui
+  async function delMembership(m: Membership) {
+    const paid = data?.ps.filter((p) => p.membership_id === m.id && p.status === 'paid' && !p.voided_at) ?? []
+    const kept = paid.length === 1 ? 'Il pagamento già incassato resta' : `I ${paid.length} pagamenti già incassati restano`
+    if (!confirm(`Eliminare l'abbonamento "${m.plan_name}"?${paid.length ? `\n\n${kept} nello storico: se erano un errore, annullali qui sotto.` : ''}\n\nNon si può tornare indietro.`)) return
+    const d1 = await supabase.from('payments').delete().eq('membership_id', m.id).eq('status', 'pending')
+    if (d1.error) return toast.error(errMsg(d1.error))
+    const { error } = await supabase.from('memberships').delete().eq('id', m.id)
+    if (error) return toast.error(errMsg(error))
+    toast.success('Abbonamento eliminato')
+    reload()
+  }
+  async function delPending(p: Payment) {
+    if (!confirm(`Eliminare il pagamento da incassare "${p.description}" di ${euro(p.amount_cents)}? Il cliente non riceverà più solleciti.`)) return
+    const { error } = await supabase.from('payments').delete().eq('id', p.id)
+    if (error) return toast.error(errMsg(error))
+    reload()
+  }
+  async function voidPayment() {
+    if (!voiding) return
+    setBusy(true)
+    const { error } = await supabase.from('payments').update({ voided_at: new Date().toISOString(), void_reason: voidReason.trim() || null }).eq('id', voiding.id)
+    setBusy(false)
+    if (error) return toast.error(errMsg(error))
+    toast.success('Incasso annullato: resta nello storico ma non conta più negli incassi')
+    setVoiding(null)
+    setVoidReason('')
+    reload()
+  }
   const { data, loading, reload } = useAsync(async () => {
     const [m, p] = await Promise.all([
       supabase.from('memberships').select('*').eq('user_id', c.id).order('start_date', { ascending: false }),
@@ -385,10 +427,13 @@ function MembershipTab({ c }: { c: Profile }) {
                 </Button>
               )}
               {m.status !== 'cancelled' && (
-                <Button size="sm" variant="danger" onClick={async () => { if (confirm('Annullare questo abbonamento?')) { await supabase.from('memberships').update({ status: 'cancelled' }).eq('id', m.id); reload() } }}>
+                <Button size="sm" variant="ghost" onClick={async () => { if (confirm('Annullare questo abbonamento? Resta nello storico come annullato.')) { const { error } = await supabase.from('memberships').update({ status: 'cancelled' }).eq('id', m.id); if (error) return toast.error(errMsg(error)); reload() } }}>
                   Annulla
                 </Button>
               )}
+              <Button size="sm" variant="danger" icon={<Trash2 className="size-3.5" />} onClick={() => delMembership(m)}>
+                Elimina
+              </Button>
             </div>
           </div>
         ))}
@@ -402,15 +447,24 @@ function MembershipTab({ c }: { c: Profile }) {
               <div className="text-sm font-semibold">{p.description}</div>
               <div className="text-xs text-muted">
                 {p.status === 'paid' ? `${fmtDate(p.paid_at)} · ${methodLabel[p.method]} · n. ${p.receipt_number}` : `Da pagare${p.due_date ? ` entro ${fmtDate(p.due_date)}` : ''}`}
+                {p.voided_at && ` · annullato il ${fmtDate(p.voided_at)}${p.void_reason ? `: ${p.void_reason}` : ''}`}
               </div>
             </div>
-            <div className="font-display text-xl">{euro(p.amount_cents)}</div>
-            {p.status === 'pending' ? (
-              <Button size="sm" onClick={async () => { await supabase.from('payments').update({ status: 'paid', paid_at: new Date().toISOString() }).eq('id', p.id); toast.success('Segnato come pagato'); reload() }}>
-                Incassa
-              </Button>
+            <div className={`font-display text-xl ${p.voided_at ? 'text-muted line-through' : ''}`}>{euro(p.amount_cents)}</div>
+            {p.voided_at ? (
+              <Badge tone="red">Annullato</Badge>
+            ) : p.status === 'pending' ? (
+              <>
+                <Button size="sm" onClick={async () => { const { error } = await supabase.from('payments').update({ status: 'paid', paid_at: new Date().toISOString() }).eq('id', p.id); if (error) return toast.error(errMsg(error)); toast.success('Segnato come pagato'); reload() }}>
+                  Incassa
+                </Button>
+                <IconBtnDanger label="Elimina pagamento da incassare" onClick={() => delPending(p)} />
+              </>
             ) : (
-              <Badge tone="green">Pagato</Badge>
+              <>
+                <Badge tone="green">Pagato</Badge>
+                <IconBtnDanger label="Annulla incasso" onClick={() => setVoiding(p)} />
+              </>
             )}
           </div>
         ))}
@@ -418,7 +472,32 @@ function MembershipTab({ c }: { c: Profile }) {
       <NewMembershipSheet open={addM} onClose={() => setAddM(false)} c={c} onSaved={reload} />
       <PaymentSheet target={addP} onClose={() => setAddP(null)} c={c} onSaved={reload} />
       <SuspendSheet m={suspend} onClose={() => setSuspend(null)} onSaved={reload} />
+      <Sheet
+        open={!!voiding}
+        onClose={() => setVoiding(null)}
+        title="Annulla incasso"
+        footer={
+          <Button block size="lg" variant="danger" loading={busy} onClick={voidPayment}>
+            Annulla incasso di {voiding ? euro(voiding.amount_cents) : ''}
+          </Button>
+        }
+      >
+        <p className="text-sm text-cream/80">
+          "{voiding?.description}" del {fmtDate(voiding?.paid_at)}. Per la contabilità non si cancella: resta nello storico come annullato (ricevuta n. {voiding?.receipt_number}) e non conta più negli incassi. Non si può ripristinare.
+        </p>
+        <Field label="Motivo (facoltativo)">
+          <Input maxLength={300} value={voidReason} onChange={(e) => setVoidReason(e.target.value)} placeholder="Es. registrato due volte, rimborsato" />
+        </Field>
+      </Sheet>
     </div>
+  )
+}
+
+function IconBtnDanger({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" aria-label={label} title={label} onClick={onClick} className="grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-white/5 hover:text-danger">
+      <Trash2 className="size-4" />
+    </button>
   )
 }
 
@@ -870,8 +949,9 @@ function DeleteAccountBox({ c, onDeleted }: { c: Profile; onDeleted: () => void 
 
 // Segnato dallo staff, senza accesso all'app. "Invita all'app" crea l'account (in attesa) e manda l'email:
 // approvandolo dalle iscrizioni, l'account si unisce a questa scheda e la persona ritrova tutto.
-function OfflineBox({ c, canInvite }: { c: Profile; canInvite: boolean }) {
+function OfflineBox({ c, canInvite, canMerge }: { c: Profile; canInvite: boolean; canMerge: boolean }) {
   const [busy, setBusy] = useState(false)
+  const [merging, setMerging] = useState(false)
   async function invite() {
     if (!c.email) return toast.error("Scrivi prima la sua email nella scheda e salva")
     setBusy(true)
@@ -894,6 +974,59 @@ function OfflineBox({ c, canInvite }: { c: Profile; canInvite: boolean }) {
           Invita all'app
         </Button>
       )}
+      {canMerge && (
+        <Button size="sm" variant="ghost" icon={<Users className="size-4" />} onClick={() => setMerging(true)}>
+          Unisci a un account
+        </Button>
+      )}
+      {merging && <MergeSheet c={c} onClose={() => setMerging(false)} />}
     </div>
+  )
+}
+
+// Solo il gestore: unisce questa scheda senza app all'account di chi si è già iscritto dall'app
+// (per esempio se l'iscrizione è stata approvata senza accorgersi del doppione). Tutto passa all'account.
+function MergeSheet({ c, onClose }: { c: Profile; onClose: () => void }) {
+  const nav = useNavigate()
+  const [q, setQ] = useState('')
+  const [busy, setBusy] = useState(false)
+  const { data: accounts } = useAsync(async () => {
+    const { data } = await supabase.from('profiles').select('id, first_name, last_name, email, phone, birth_date, approval_status').eq('role', 'client').eq('offline', false).neq('approval_status', 'rejected').order('first_name')
+    return (data as Pick<Profile, 'id' | 'first_name' | 'last_name' | 'email' | 'phone' | 'birth_date' | 'approval_status'>[]) ?? []
+  })
+  const hints = findMatches(c, accounts ?? [])
+  const s = q.trim().toLowerCase()
+  const list = s ? (accounts ?? []).filter((x) => `${fullName(x)} ${x.email ?? ''}`.toLowerCase().includes(s)).slice(0, 8).map((x) => ({ x, why: [] as string[] })) : hints
+  async function merge(x: Pick<Profile, 'id' | 'first_name' | 'last_name'>) {
+    if (!confirm(`Unire la scheda di ${fullName(c)} all'account di ${fullName(x)}? Tessere, schede, misure, abbonamenti, pagamenti e presenze passano all'account e questa scheda sparisce. Non si può annullare.`)) return
+    setBusy(true)
+    const { error } = await supabase.rpc('merge_offline_client', { p_offline: c.id, p_account: x.id, p_force: true })
+    setBusy(false)
+    if (error) return toast.error(errMsg(error))
+    toast.success(`Fatto: ${fullName(x)} ritrova tutti i dati`)
+    onClose()
+    nav(`/staff/clienti/${x.id}`, { replace: true })
+  }
+  return (
+    <Sheet open onClose={onClose} title={`Unisci ${fullName(c)}`}>
+      <p className="text-sm text-muted">Scegli l'account dell'app che appartiene alla stessa persona. I dati di questa scheda passano all'account.</p>
+      <Field label="Cerca per nome o email">
+        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Es. Rossi" />
+      </Field>
+      {!s && <p className="mb-2 text-xs font-semibold text-muted">{hints.length ? 'Possibili corrispondenze' : 'Nessun account simile: cerca per nome'}</p>}
+      <div className="space-y-2">
+        {list.map(({ x, why }) => (
+          <button key={x.id} type="button" disabled={busy} onClick={() => merge(x)} className="card flex w-full items-center justify-between gap-3 p-3 text-left hover:bg-white/5 disabled:opacity-50">
+            <span className="min-w-0">
+              <span className="block truncate font-semibold">{fullName(x)}</span>
+              <span className="block truncate text-xs text-muted">
+                {[x.email, why.join(', '), x.approval_status === 'pending' && 'iscrizione da approvare'].filter(Boolean).join(' · ')}
+              </span>
+            </span>
+            <ChevronRight className="size-4 shrink-0 text-muted" />
+          </button>
+        ))}
+      </div>
+    </Sheet>
   )
 }
