@@ -1,4 +1,4 @@
-import { Minus, Plus, Trash2 } from 'lucide-react'
+import { History, Minus, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Badge, Button, Empty, Field, Input, Loading, SectionTitle, Segmented, Select, Sheet, Textarea, Toggle } from '../../components/ui'
@@ -47,7 +47,7 @@ function ValiditySelect({ value, onChange }: { value: number | null; onChange: (
 /* ================= TESSERE DEL CLIENTE ================= */
 
 export default function CardsTab({ userId }: { userId: string }) {
-  const { isFront } = useAuth()
+  const { isFront, isAdmin } = useAuth()
   const [newCard, setNewCard] = useState(false)
   const { data, loading, reload } = useAsync(async () => {
     const { data, error } = await supabase.from('manual_cards').select('*').eq('user_id', userId).order('created_at', { ascending: false })
@@ -85,10 +85,11 @@ export default function CardsTab({ userId }: { userId: string }) {
             <StaffEntryButton userId={userId} onDone={reload} />
           </div>
           {data.map((k) => (
-            <CardEditor key={`${k.id}:${k.updated_at}`} card={k} canDelete={isFront} onDeleted={reload} />
+            <CardEditor key={`${k.id}:${k.updated_at}`} card={k} canDelete={isFront} canRestore={isAdmin} onDeleted={reload} onRestored={reload} />
           ))}
         </div>
       )}
+      {isAdmin && data && <DeletedCards userId={userId} current={data} onRestored={reload} />}
       <NewCardSheet open={newCard} onClose={() => setNewCard(false)} userId={userId} onSaved={reload} />
     </div>
   )
@@ -187,11 +188,50 @@ function NewCardSheet({ open, onClose, userId, onSaved }: { open: boolean; onClo
   )
 }
 
+/* ================= SALVATAGGIO SENZA PERDERE NULLA ================= */
+
+// Mentre il gestore scrive, un ingresso col QR può segnare una casella sulla stessa tessera.
+// Ogni salvataggio controlla la versione (updated_at): se nel frattempo la tessera è cambiata,
+// rilegge quella nuova e ci rimette sopra solo le caselle cambiate dal gestore, così non si perde niente.
+type Saved = { row: ManualCard; merged: boolean }
+
+function mergeCells(fresh: string[][], base: string[][], mine: string[][]): string[][] {
+  const out = fresh.map((r) => [...r])
+  const ncols = mine[0]?.length ?? 1
+  for (let r = 0; r < Math.min(mine.length, out.length); r++)
+    for (let c = 0; c < mine[r].length; c++) if (mine[r][c] !== (base[r]?.[c] ?? '')) out[r][c] = mine[r][c]
+  if (mine.length > base.length) out.push(...mine.slice(base.length).map((r) => [...r]))
+  // righe tolte dal gestore: le tolgo solo se nessun altro ci ha scritto nel frattempo
+  while (mine.length < base.length && out.length > mine.length && JSON.stringify(out[out.length - 1]) === JSON.stringify(base[out.length - 1] ?? null)) out.pop()
+  // colonne aggiunte o tolte dal gestore: tutte le righe come le sue
+  return out.map((r) => (r.length < ncols ? [...r, ...Array(ncols - r.length).fill('')] : r.slice(0, ncols)))
+}
+
+async function saveCard(id: string, version: string, base: Draft, diff: Partial<Draft>): Promise<Saved> {
+  let ver = version
+  let body = diff
+  let merged = false
+  for (let i = 0; i < 3; i++) {
+    const { data, error } = await supabase.from('manual_cards').update(body).eq('id', id).eq('updated_at', ver).select('*')
+    if (error) throw error
+    if (data?.length) return { row: data[0] as ManualCard, merged }
+    const { data: fresh, error: e2 } = await supabase.from('manual_cards').select('*').eq('id', id).maybeSingle()
+    if (e2) throw e2
+    if (!fresh) throw new Error('La tessera è stata eliminata da un altro dispositivo')
+    const f = fresh as ManualCard
+    body = { ...diff, ...(diff.cells ? { cells: mergeCells(f.cells, base.cells, diff.cells) } : {}) }
+    ver = f.updated_at
+    merged = true
+  }
+  throw new Error('La tessera continua a cambiare: riprova tra un attimo')
+}
+
 /* ================= TESSERA ================= */
 
 type Draft = Pick<ManualCard, 'title' | 'cells' | 'completed' | 'paid' | 'paid_on' | 'amount_cents' | 'notes' | 'starts_on' | 'valid_days'>
 
-function CardEditor({ card, canDelete, onDeleted }: { card: ManualCard; canDelete: boolean; onDeleted: () => void }) {
+function CardEditor({ card, canDelete, canRestore, onDeleted, onRestored }: { card: ManualCard; canDelete: boolean; canRestore: boolean; onDeleted: () => void; onRestored: () => void }) {
+  const [history, setHistory] = useState(false)
   const [d, setD] = useState<Draft>({ title: card.title, cells: card.cells, completed: card.completed, paid: card.paid, paid_on: card.paid_on, amount_cents: card.amount_cents, notes: card.notes, starts_on: card.starts_on, valid_days: card.valid_days })
   const [expires, setExpires] = useState(card.expires_on)
   const [amount, setAmount] = useState(card.amount_cents != null ? String(card.amount_cents / 100).replace('.', ',') : '')
@@ -204,6 +244,7 @@ function CardEditor({ card, canDelete, onDeleted }: { card: ManualCard; canDelet
   // salvataggio automatico poco dopo l'ultima modifica; se si esce dalla pagina prima, salva subito
   const pending = useRef<Partial<Draft> | null>(null)
   const saved = useRef<Draft>(d)
+  const version = useRef(card.updated_at)
   const changes = (x: Draft) => Object.fromEntries(Object.entries(x).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(saved.current[k as keyof Draft]))) as Partial<Draft>
   useEffect(() => {
     if (first.current) return void (first.current = false)
@@ -214,19 +255,29 @@ function CardEditor({ card, canDelete, onDeleted }: { card: ManualCard; canDelet
       pending.current = null
       if (!Object.keys(diff).length) return setState('saved')
       setState('saving')
-      const { data: row, error } = await supabase.from('manual_cards').update(diff).eq('id', card.id).select('expires_on').single()
-      if (!error) {
-        saved.current = d
+      try {
+        const { row, merged } = await saveCard(card.id, version.current, saved.current, diff)
+        version.current = row.updated_at
         setExpires(row.expires_on)
+        if (merged) {
+          // nel frattempo è arrivato un ingresso: mostro la tessera unita
+          const next: Draft = { ...d, cells: row.cells }
+          saved.current = next
+          setD(next)
+          toast.info('Nel frattempo è stato segnato un ingresso: ho unito le tue modifiche, non si è perso niente')
+        } else saved.current = d
+        setState('saved')
+      } catch (e) {
+        toast.error(errMsg(e))
+        setState('error')
       }
-      if (error) toast.error(errMsg(error))
-      setState(error ? 'error' : 'saved')
     }, 700)
     return () => clearTimeout(t)
   }, [d, card.id])
   useEffect(
     () => () => {
-      if (pending.current && Object.keys(pending.current).length) void supabase.from('manual_cards').update(pending.current).eq('id', card.id).then(({ error }) => error && toast.error(errMsg(error)))
+      if (pending.current && Object.keys(pending.current).length)
+        saveCard(card.id, version.current, saved.current, pending.current).catch((e) => toast.error(errMsg(e)))
     },
     [card.id],
   )
@@ -360,12 +411,156 @@ function CardEditor({ card, canDelete, onDeleted }: { card: ManualCard; canDelet
         <span aria-live="polite">
           {state === 'saving' ? 'Salvataggio…' : state === 'dirty' ? 'Modifiche in corso…' : state === 'error' ? 'Non salvato, riprova' : `Salvata${d.paid && d.amount_cents ? ` · ${euro(d.amount_cents)}` : ''}`}
         </span>
-        {canDelete && (
-          <button type="button" onClick={remove} className="flex items-center gap-1 text-danger">
-            <Trash2 className="size-3.5" /> Elimina tessera
-          </button>
-        )}
+        <span className="flex items-center gap-4">
+          {canRestore && (
+            <button type="button" onClick={() => setHistory(true)} className="flex items-center gap-1 hover:text-gold">
+              <History className="size-3.5" /> Cronologia
+            </button>
+          )}
+          {canDelete && (
+            <button type="button" onClick={remove} className="flex items-center gap-1 text-danger">
+              <Trash2 className="size-3.5" /> Elimina tessera
+            </button>
+          )}
+        </span>
       </div>
+      {history && <CardHistorySheet card={card} onClose={() => setHistory(false)} onRestored={onRestored} />}
+    </div>
+  )
+}
+
+/* ================= CRONOLOGIA E RECUPERO (solo gestore) ================= */
+
+type AuditRow = { id: number; created_at: string; actor_id: string | null; action: string; details: { before?: ManualCard; after?: ManualCard } & Partial<ManualCard> }
+
+// Cosa è cambiato tra due versioni della tessera, in parole semplici
+function describe(b: ManualCard, a: ManualCard) {
+  const out: string[] = []
+  const nb = cardCount(b)
+  const na = cardCount(a)
+  if (nb.used !== na.used) out.push(na.used > nb.used ? `ingresso segnato (${nb.used} → ${na.used})` : `ingressi ${nb.used} → ${na.used}`)
+  else if (JSON.stringify(b.cells) !== JSON.stringify(a.cells)) out.push('caselle modificate')
+  if (b.starts_on !== a.starts_on) out.push(`inizio ${fmtDate(b.starts_on)} → ${fmtDate(a.starts_on)}`)
+  if (b.valid_days !== a.valid_days) out.push('validità cambiata')
+  if (b.expires_on !== a.expires_on && b.starts_on === a.starts_on && b.valid_days === a.valid_days) out.push(`scadenza ${fmtDate(b.expires_on)} → ${fmtDate(a.expires_on)}`)
+  if (b.title !== a.title) out.push(`nome "${b.title}" → "${a.title}"`)
+  if (b.paid !== a.paid || b.amount_cents !== a.amount_cents || b.paid_on !== a.paid_on) out.push('pagamento')
+  if (b.completed !== a.completed) out.push(a.completed ? 'conclusa' : 'riaperta')
+  if (b.notes !== a.notes) out.push('note')
+  return out.join(' · ') || 'nessun cambiamento visibile'
+}
+
+const restorable = (k: ManualCard): Draft => ({ title: k.title, cells: k.cells, completed: k.completed, paid: k.paid, paid_on: k.paid_on, amount_cents: k.amount_cents, notes: k.notes, starts_on: k.starts_on, valid_days: k.valid_days })
+
+function useNames(ids: (string | null)[]) {
+  const key = [...new Set(ids.filter(Boolean))].sort().join(',')
+  const { data } = useAsync(async () => {
+    if (!key) return {} as Record<string, string>
+    const { data } = await supabase.from('profiles').select('id, first_name, last_name').in('id', key.split(','))
+    return Object.fromEntries((data ?? []).map((p) => [p.id, `${p.first_name} ${p.last_name}`.trim()])) as Record<string, string>
+  }, [key])
+  return (id: string | null) => (id ? (data?.[id] ?? 'staff') : 'ingresso col QR o sistema')
+}
+
+function CardHistorySheet({ card, onClose, onRestored }: { card: ManualCard; onClose: () => void; onRestored: () => void }) {
+  const { data, loading } = useAsync(async () => {
+    const { data, error } = await supabase.from('audit_log').select('id, created_at, actor_id, action, details').eq('table_name', 'manual_cards').eq('row_id', card.id).order('created_at', { ascending: false }).limit(100)
+    if (error) throw error
+    return ((data as AuditRow[]) ?? []).filter((x) => x.details?.before && x.details?.after)
+  }, [card.id])
+  const who = useNames((data ?? []).map((x) => x.actor_id))
+  const [busy, setBusy] = useState<number | null>(null)
+
+  async function restore(x: AuditRow) {
+    const b = x.details.before!
+    if (!confirm(`Riportare la tessera com'era il ${fmtDate(x.created_at, "d MMM yyyy 'alle' HH:mm")}, prima di questa modifica?\n\nInizio ${fmtDate(b.starts_on)}, ingressi ${cardCount(b).used}.\nAnche il ripristino resta in cronologia: si può sempre tornare indietro.`)) return
+    setBusy(x.id)
+    try {
+      const { data: cur, error } = await supabase.from('manual_cards').select('*').eq('id', card.id).single()
+      if (error) throw error
+      await saveCard(card.id, (cur as ManualCard).updated_at, restorable(cur as ManualCard), restorable(b))
+      toast.success('Tessera ripristinata')
+      onRestored()
+      onClose()
+    } catch (e) {
+      toast.error(errMsg(e))
+    }
+    setBusy(null)
+  }
+
+  return (
+    <Sheet open onClose={onClose} title={`Cronologia: ${card.title}`}>
+      <p className="mb-3 text-sm text-muted">Ogni modifica della tessera, anche gli ingressi col QR, resta qui. "Ripristina" la riporta com'era prima di quella modifica.</p>
+      {loading ? (
+        <Loading rows={3} />
+      ) : !data?.length ? (
+        <p className="text-sm text-muted">Nessuna modifica registrata finora.</p>
+      ) : (
+        <ul className="space-y-2">
+          {data.map((x) => (
+            <li key={x.id} className="rounded-2xl bg-white/5 p-3 text-sm">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="font-semibold">{fmtDate(x.created_at, "d MMM yyyy 'alle' HH:mm")}</div>
+                  <div className="text-xs text-muted">{who(x.actor_id)}</div>
+                </div>
+                <Button size="sm" variant="ghost" loading={busy === x.id} onClick={() => restore(x)}>
+                  Ripristina
+                </Button>
+              </div>
+              <div className="mt-1">{describe(x.details.before!, x.details.after!)}</div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Sheet>
+  )
+}
+
+function DeletedCards({ userId, current, onRestored }: { userId: string; current: ManualCard[]; onRestored: () => void }) {
+  const { data, reload } = useAsync(async () => {
+    const since = new Date(Date.now() - 180 * 86400000).toISOString()
+    const { data, error } = await supabase.from('audit_log').select('id, created_at, actor_id, action, details').eq('table_name', 'manual_cards').eq('action', 'delete').eq('details->>user_id', userId).gte('created_at', since).order('created_at', { ascending: false }).limit(20)
+    if (error) throw error
+    return (data as AuditRow[]) ?? []
+  }, [userId, current.map((k) => k.id).join()])  // rileggo quando una tessera viene eliminata o recuperata
+  // già recuperata = c'è una tessera con le stesse caselle
+  const list = (data ?? []).filter((x) => !current.some((k) => JSON.stringify(k.cells) === JSON.stringify(x.details.cells)))
+  const [open, setOpen] = useState(false)
+  if (!list.length) return null
+
+  async function recover(x: AuditRow) {
+    const k = x.details as ManualCard
+    if (!confirm(`Recuperare la tessera "${k.title}" eliminata il ${fmtDate(x.created_at)}?`)) return
+    const { error } = await supabase.from('manual_cards').insert({ user_id: userId, layout: k.layout, ...restorable(k) })
+    if (error) return toast.error(errMsg(error))
+    toast.success('Tessera recuperata')
+    reload()
+    onRestored()
+  }
+
+  return (
+    <div className="mt-4 text-sm">
+      <button type="button" onClick={() => setOpen(!open)} className="flex items-center gap-1 text-muted hover:text-gold" aria-expanded={open}>
+        <History className="size-3.5" /> Tessere eliminate ({list.length})
+      </button>
+      {open && (
+        <ul className="mt-2 space-y-2">
+          {list.map((x) => (
+            <li key={x.id} className="flex items-center justify-between gap-2 rounded-2xl bg-white/5 p-3">
+              <span>
+                <span className="font-semibold">{x.details.title}</span>
+                <span className="block text-xs text-muted">
+                  Eliminata il {fmtDate(x.created_at)} · inizio {fmtDate(x.details.starts_on)} · {cardCount(x.details as ManualCard).used} ingressi
+                </span>
+              </span>
+              <Button size="sm" variant="ghost" onClick={() => recover(x)}>
+                Recupera
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }
